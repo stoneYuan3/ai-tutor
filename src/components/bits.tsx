@@ -1,0 +1,15 @@
+const paths = {
+  today: "M4 12h16M4 7h16M4 17h9", plan: "M6 4v16M6 6h12l-3 4 3 4H6", progress: "M5 19v-5M12 19V9M19 19V5",
+  settings: "M4 8h9M17 8h3M4 16h3M11 16h9M15 6v4M9 14v4", check: "M5 12.5l4.5 4.5L19 7.5", theme: "M12 4a8 8 0 1 0 0 16zM12 4a8 8 0 0 1 0 16", close: "M6 6l12 12M18 6L6 18",
+};
+export function Icon({ name, size = 20 }: { name: keyof typeof paths; size?: number }) {
+  return <svg aria-hidden width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round"><path d={paths[name]} /></svg>;
+}
+export const Tick = ({ done, now }: { done: boolean; now?: boolean }) => (
+  <span className={`tick${done ? " done" : now ? " now" : ""}`}>{done && <Icon name="check" size={14} />}<span className="sr">{done ? "Done" : "To do"}</span></span>
+);
+export const Waiting = ({ children }: { children: React.ReactNode }) => <div className="wait" role="status"><span className="pulse" /><span>{children}</span></div>;
+export const Problem = ({ children }: { children?: string }) => (children ? <p className="error" role="alert">{children}</p> : null);
+export const kindLabel = { read: "Read", practice: "Practise", build: "Build" };
+/** Short generated text: shows `code` and drops stray bold markers. */
+export const Inline = ({ children }: { children: string }) => <>{children.split(/`([^`]+)`/).map((part, i) => (i % 2 ? <code key={i} className="inline-code">{part}</code> : part.replace(/\*\*/g, "")))}</>;

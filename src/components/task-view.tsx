@@ -1,0 +1,167 @@
+"use client";
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
+import type { Draft, Task } from "@/lib/data";
+import { Icon, Inline, kindLabel, Problem, Waiting } from "./bits";
+import { send, stream, useAction } from "./client";
+import { Prose } from "./prose";
+
+type Message = { role: string; content: string };
+
+export function TaskView({ task, day, messages }: { task: Task; day: string; messages: Message[] }) {
+  const [asking, setAsking] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [pick, setPick] = useState<{ text: string; x: number; y: number }>();
+  const article = useRef<HTMLDivElement>(null);
+
+  // Come back to where you stopped reading, on any device.
+  useEffect(() => {
+    const height = () => document.documentElement.scrollHeight - innerHeight;
+    if (task.scroll > 0.02 && !task.done_at) scrollTo(0, task.scroll * height());
+    let timer: ReturnType<typeof setTimeout>, last = task.scroll;
+    const save = () => { clearTimeout(timer); timer = setTimeout(() => {
+      const at = height() > 0 ? Math.min(1, Math.max(0, scrollY / height())) : 0;
+      if (Math.abs(at - last) > 0.01) { last = at; send("PATCH", `/api/tasks/${task.id}`, { scroll: at }).catch(() => {}); }
+    }, 800); };
+    addEventListener("scroll", save, { passive: true });
+    return () => { clearTimeout(timer); removeEventListener("scroll", save); };
+  }, []);
+
+  // Select any passage to ask about it.
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const look = () => { clearTimeout(timer); timer = setTimeout(() => {
+      const s = getSelection(), text = s?.toString().trim() ?? "";
+      if (!s?.rangeCount || text.length < 3 || !article.current?.contains(s.anchorNode) || (document.activeElement?.matches("textarea, input") && article.current.contains(document.activeElement))) return setPick(undefined);
+      const box = s.getRangeAt(0).getBoundingClientRect();
+      setPick({ text: text.slice(0, 1500), x: Math.min(innerWidth - 90, Math.max(90, box.left + box.width / 2)) + scrollX, y: box.bottom + scrollY });
+    }, 250); };
+    document.addEventListener("selectionchange", look);
+    return () => { clearTimeout(timer); document.removeEventListener("selectionchange", look); };
+  }, []);
+
+  return (
+    <div className="page split">
+      <div className="main-col stack wide" ref={article}>
+        <header className="stack">
+          <p className="soft"><Link href="/">{day}</Link></p>
+          <h1>{task.title}</h1>
+          <div className="row soft small" style={{ justifyContent: "space-between" }}><span>{kindLabel[task.kind]}, about {task.minutes} minutes</span><TextSize /></div>
+        </header>
+        <Prose>{task.brief}</Prose>
+        {task.look_for.length > 0 && <section className="stack"><h2>Keep in mind while you read</h2><ul className="points">{task.look_for.map((l) => <li key={l}><Inline>{l}</Inline></li>)}</ul></section>}
+        {task.resources.length > 0 && <section className="stack"><h2>Reading</h2><ul className="list">{task.resources.map((r) => (
+          <li key={r.url} className="source">
+            {r.status === "dead" ? <><span>{r.title}</span><span className="soft small">This page couldn't be found. <a href={`https://duckduckgo.com/?q=${encodeURIComponent(r.title)}`} target="_blank" rel="noreferrer">Search for it</a></span></>
+              : <><a href={r.url} target="_blank" rel="noreferrer">{r.title}</a>{r.section && <span>{r.section}</span>}{r.why && <span className="soft">{r.why}</span>}
+                {r.status === "unverified" && <span className="soft small">This link couldn't be checked, so it may not open.</span>}</>}
+          </li>))}</ul></section>}
+        {task.lesson_topic && <Lesson id={task.id} topic={task.lesson_topic} saved={task.lesson} />}
+        {task.criteria.length > 0 && <section className="stack"><h2>Done when</h2><ul className="points">{task.criteria.map((c) => <li key={c}><Inline>{c}</Inline></li>)}</ul></section>}
+        <Submit task={task} />
+      </div>
+      {pick && <button className="quote-btn" style={{ left: pick.x, top: pick.y }} onPointerDown={(e) => e.preventDefault()} onClick={() => {
+        setDraft(`> ${pick.text.replace(/\n+/g, "\n> ")}\n\n`); setAsking(true); setPick(undefined); getSelection()?.removeAllRanges();
+      }}>Ask about this</button>}
+      <button className="btn primary ask-open" onClick={() => setAsking(true)}>Ask your tutor</button>
+      <Ask id={task.id} initial={messages} open={asking} close={() => setAsking(false)} draft={draft} setDraft={setDraft} />
+    </div>
+  );
+}
+
+function TextSize() {
+  const change = (by: number) => {
+    const root = document.documentElement;
+    const next = Math.min(1.4, Math.max(0.85, Number(root.style.getPropertyValue("--scale") || 1) + by)).toFixed(2);
+    root.style.setProperty("--scale", next);
+    try { localStorage.scale = next; } catch {}
+  };
+  return <span className="row"><button className="link" onClick={() => change(-0.1)}>Smaller text</button><button className="link" onClick={() => change(0.1)}>Larger text</button></span>;
+}
+
+function Lesson({ id, topic, saved }: { id: string; topic: string; saved: string | null }) {
+  const [text, setText] = useState(saved ?? "");
+  const { busy, error, run } = useAction();
+  const asked = useRef(!!saved);
+  const write = () => run(async () => { setText(""); await stream(`/api/tasks/${id}/lesson`, {}, setText); }, false);
+  useEffect(() => { if (!asked.current) { asked.current = true; write(); } }, []);
+  return <section className="stack" aria-busy={busy}>
+    <h2>{topic}</h2>
+    {text && <Prose>{text}</Prose>}
+    {busy && <Waiting>{text ? "Still writing" : "Writing this lesson for you"}</Waiting>}
+    {error && <><Problem>{error}</Problem><div><button className="btn" onClick={write}>Try again</button></div></>}
+  </section>;
+}
+
+function Submit({ task }: { task: Task }) {
+  const [draft, setDraft] = useState<Draft>({ answers: task.questions.map((_, i) => task.draft.answers?.[i] ?? ""), work: task.draft.work ?? "", link: task.draft.link ?? "" });
+  const { busy, error, run } = useAction();
+  const first = useRef(true);
+  const result = useRef<HTMLDivElement>(null);
+  const hands = task.kind !== "read";
+
+  useEffect(() => {
+    if (first.current) { first.current = false; return; }
+    const timer = setTimeout(() => send("PATCH", `/api/tasks/${task.id}`, { draft }).catch(() => {}), 1000);
+    return () => clearTimeout(timer);
+  }, [draft]);
+
+  const submit = async () => { if (await run(() => send("POST", `/api/tasks/${task.id}/submit`, draft))) setTimeout(() => result.current?.scrollIntoView({ block: "start" }), 300); };
+  const mark = (done: boolean) => run(() => send("PATCH", `/api/tasks/${task.id}`, { done }));
+  const f = task.feedback;
+  return <section className="stack wide">
+    {f && <div ref={result} className={`review ${f.verdict}`} style={{ scrollMarginTop: "1.5rem" }}>
+      <div className="stack tight"><h2>{f.verdict === "pass" ? "This passes" : "Not there yet"}</h2><p><Inline>{f.summary}</Inline></p></div>
+      {f.strengths.length > 0 && <div className="stack tight"><h3 style={{ fontSize: "1rem" }}>What works</h3><ul className="points">{f.strengths.map((s) => <li key={s}><Inline>{s}</Inline></li>)}</ul></div>}
+      {f.improvements.length > 0 && <div className="stack tight"><h3 style={{ fontSize: "1rem" }}>What to improve</h3><div className="stack">{f.improvements.map((i) => <div key={i.title}><p style={{ fontWeight: 550 }}><Inline>{i.title}</Inline></p><Prose compact>{i.detail}</Prose></div>)}</div></div>}
+      <div className="stack tight"><h3 style={{ fontSize: "1rem" }}>Do this next</h3><p><Inline>{f.next_step}</Inline></p></div>
+      {f.source && <p className="soft small">Reviewed: {f.source}</p>}
+    </div>}
+
+    {task.done_at && <div className="row"><p>This task is done.</p><button className="link" disabled={busy} onClick={() => mark(false)}>Reopen it</button><Link className="btn" href="/">Back to today</Link></div>}
+    {!task.done_at && <form className="stack" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+      <h2>{f ? "Submit again" : hands ? "Submit your work" : "Check your understanding"}</h2>
+      {hands && <><div className="field"><label htmlFor="link">GitHub link</label><p className="soft small" id="link-help">A pull request, commit, branch, file or repository.</p>
+          <input id="link" type="url" aria-describedby="link-help" value={draft.link} onChange={(e) => setDraft({ ...draft, link: e.target.value })} placeholder="https://github.com/…" /></div></>}
+      {(hands || !task.questions.length) && <div className="field"><label htmlFor="work">{hands ? "Code or notes" : "What did you take away from this?"}</label>
+          <textarea id="work" className={hands ? "code-input" : ""} value={draft.work} onChange={(e) => setDraft({ ...draft, work: e.target.value })} placeholder={hands ? "Paste code here if it isn't on GitHub, or explain a decision you made" : ""} /></div>}
+      {task.questions.map((q, i) => <div className="field" key={q}><label htmlFor={`q${i}`}><Inline>{q}</Inline></label>
+        <textarea id={`q${i}`} value={draft.answers![i]} onChange={(e) => setDraft({ ...draft, answers: draft.answers!.map((a, j) => (j === i ? e.target.value : a)) })} /></div>)}
+      <Problem>{error}</Problem>
+      {busy ? <Waiting>Your tutor is reading your work</Waiting> : <div className="row"><button className="btn primary">Get feedback</button><button type="button" className="link" onClick={() => mark(true)}>Mark done without feedback</button></div>}
+    </form>}
+  </section>;
+}
+
+function Ask({ id, initial, open, close, draft, setDraft }: { id: string; initial: Message[]; open: boolean; close: () => void; draft: string; setDraft: (d: string) => void }) {
+  const [messages, setMessages] = useState(initial);
+  const { busy, error, run } = useAction();
+  const end = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => { end.current?.scrollTo(0, end.current.scrollHeight); }, [messages, open, error]);
+  useEffect(() => { if (open || draft.startsWith(">")) { input.current?.focus(); input.current?.setSelectionRange(1e6, 1e6); } }, [open, draft.startsWith(">")]);
+  const ask = async () => {
+    const question = draft.trim();
+    if (!question || busy) return;
+    const before = messages;
+    setDraft("");
+    setMessages([...before, { role: "user", content: question }]);
+    const ok = await run(() => stream(`/api/tasks/${id}/chat`, { message: question }, (content) => setMessages([...before, { role: "user", content: question }, { role: "assistant", content }])), false);
+    if (!ok) { setMessages(before); setDraft(question); }
+  };
+  return <aside className={`ask${open ? " open" : ""}`} aria-label="Ask your tutor">
+    <header><h2>Ask your tutor</h2><button className="link ask-close" onClick={close} aria-label="Close"><Icon name="close" /></button></header>
+    <div className="talk" ref={end} aria-live="polite">
+      {!messages.length && <p className="soft">Stuck, or curious? You'll get a hint first. Select any text on the page to ask about it.</p>}
+      {messages.map((m, i) => (m.role === "user" ? <p className="you" key={i}>{m.content}</p> : <Prose compact key={i}>{m.content}</Prose>))}
+      {busy && messages.at(-1)?.role === "user" && <Waiting>Thinking</Waiting>}
+    </div>
+    <form onSubmit={(e) => { e.preventDefault(); ask(); }}>
+      <Problem>{error}</Problem>
+      <label className="sr" htmlFor="ask">Your question</label>
+      <textarea id="ask" ref={input} rows={2} value={draft} placeholder="Ask a question" onChange={(e) => setDraft(e.target.value)}
+        onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && matchMedia("(pointer: fine)").matches) { e.preventDefault(); ask(); } }} />
+      <button className="btn primary" disabled={busy || !draft.trim()}>Ask</button>
+    </form>
+  </aside>;
+}

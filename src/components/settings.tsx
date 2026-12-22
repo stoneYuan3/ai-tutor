@@ -1,0 +1,110 @@
+"use client";
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { PROVIDERS, type ProviderId } from "@/lib/providers";
+import { Problem, Waiting } from "./bits";
+import { send, useAction } from "./client";
+import { toggleTheme } from "./nav";
+
+export type SavedConnection = { provider: ProviderId; base_url: string; model: string; has_key: boolean };
+const Saved = ({ when }: { when: boolean }) => <span className="soft" role="status">{when ? "Saved" : ""}</span>;
+
+export function ModelSettings({ saved, active, hasPlan }: { saved: SavedConnection[]; active: string | null; hasPlan: boolean }) {
+  const [id, setId] = useState<ProviderId>((active as ProviderId) ?? "openrouter");
+  return <section className="stack">
+    <h2>AI model</h2>
+    {saved.length > 1 && <p className="soft">Now using {saved.find((s) => s.provider === active)?.model}. Your saved models: {saved.map((s) => s.model).join(", ")}.</p>}
+    <fieldset><legend className="sr">Provider</legend><div className="choices" style={{ marginTop: 0 }}>{PROVIDERS.map((p) => (
+      <label key={p.id}><input type="radio" name="provider" checked={id === p.id} onChange={() => setId(p.id)} />{p.label}</label>))}</div></fieldset>
+    <Connection key={id} id={id} saved={saved.find((s) => s.provider === id)} active={active === id} hasPlan={hasPlan} />
+  </section>;
+}
+
+function Connection({ id, saved, active, hasPlan }: { id: ProviderId; saved?: SavedConnection; active: boolean; hasPlan: boolean }) {
+  const info = PROVIDERS.find((p) => p.id === id)!;
+  const [form, set] = useState({ baseUrl: saved?.base_url || info.baseUrl, apiKey: "", model: saved?.model ?? "" });
+  const [models, setModels] = useState<string[]>([]);
+  const [ready, setReady] = useState(false);
+  const list = useAction(), save = useAction();
+  const load = () => list.run(async () => { const r = await send("POST", "/api/connection/models", { provider: id, ...form }); setModels(r.models); }, false);
+  return <form className="stack" onSubmit={(e) => { e.preventDefault(); setReady(false); save.run(async () => { await send("POST", "/api/connection", { provider: id, ...form }); set({ ...form, apiKey: "" }); setReady(true); }); }}>
+    <p className="soft">{info.note}</p>
+    {(id === "custom" || id === "ollama") && <div className="field"><label htmlFor="url">Address</label><input id="url" type="url" required value={form.baseUrl} onChange={(e) => set({ ...form, baseUrl: e.target.value })} placeholder="https://api.example.com/v1" /></div>}
+    {info.key !== "none" && <div className="field"><label htmlFor="key">API key{info.key === "optional" ? " (if it needs one)" : ""}</label>
+      <input id="key" type="password" autoComplete="off" value={form.apiKey} onChange={(e) => set({ ...form, apiKey: e.target.value })} placeholder={saved?.has_key ? "Saved. Paste a new one to replace it" : ""} />
+      <p className="soft small">Stored encrypted, and only sent to this provider.{info.keyUrl && <> <a href={info.keyUrl} target="_blank" rel="noreferrer">Get a key</a></>}</p></div>}
+    <div className="field"><label htmlFor="model">Model</label>
+      <input id="model" list="models" required autoComplete="off" value={form.model} onChange={(e) => set({ ...form, model: e.target.value })} placeholder={models.length ? `Choose from ${models.length} models` : "Type a name, or load the list"} />
+      <datalist id="models">{models.map((m) => <option key={m} value={m} />)}</datalist>
+      <div><button type="button" className="link" disabled={list.busy} onClick={load}>{list.busy ? "Loading models" : models.length ? `${models.length} models loaded. Click the box to browse` : "Load available models"}</button></div>
+      <Problem>{list.error}</Problem></div>
+    <Problem>{save.error}</Problem>
+    {save.busy ? <Waiting>Trying the model</Waiting> : <div className="row"><button className="btn primary">{active ? "Test and save" : "Use this model"}</button>
+      {saved && <button type="button" className="link" onClick={() => save.run(() => send("DELETE", "/api/connection", { provider: id }))}>Remove</button>}
+      {ready && <span role="status">It works. {!hasPlan && <Link href="/new">Create your first plan</Link>}</span>}</div>}
+  </form>;
+}
+
+export function ProfileSettings({ about, language, hasToken }: { about: string; language: string; hasToken: boolean }) {
+  const [form, set] = useState({ about, language });
+  const [token, setToken] = useState("");
+  const [done, setDone] = useState("");
+  const a = useAction(), b = useAction();
+  return <>
+    <form className="stack" onSubmit={(e) => { e.preventDefault(); a.run(async () => { await send("PATCH", "/api/settings", form); setDone("you"); }); }}>
+      <h2>About you</h2>
+      <div className="field"><label htmlFor="about">Experience and goals</label><textarea id="about" value={form.about} onChange={(e) => { set({ ...form, about: e.target.value }); setDone(""); }} placeholder="Your experience, the tools you use, and where you want to get to" /></div>
+      <div className="field" style={{ maxWidth: "20rem" }}><label htmlFor="language">Teach me in</label><input id="language" value={form.language} onChange={(e) => { set({ ...form, language: e.target.value }); setDone(""); }} /></div>
+      <Problem>{a.error}</Problem><div className="row"><button className="btn" disabled={a.busy}>Save</button><Saved when={done === "you"} /></div>
+    </form>
+    <form className="stack" onSubmit={(e) => { e.preventDefault(); b.run(async () => { await send("PATCH", "/api/settings", { github_token: token }); setToken(""); setDone("github"); }); }}>
+      <h2>GitHub</h2>
+      <p className="soft">Public repositories work without this. To review private ones, add a <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noreferrer">fine-grained token</a> with read-only access to Contents and Pull requests.</p>
+      <div className="field"><label htmlFor="token">Access token</label><input id="token" type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} placeholder={hasToken ? "Saved. Paste a new one to replace it" : ""} /></div>
+      <Problem>{b.error}</Problem><div className="row"><button className="btn" disabled={b.busy || !token}>Save token</button>
+        {hasToken && <button type="button" className="link" onClick={() => b.run(() => send("PATCH", "/api/settings", { github_token: "" }))}>Remove token</button>}<Saved when={done === "github"} /></div>
+    </form>
+    <section className="stack"><h2>Appearance</h2><div><button className="btn" onClick={toggleTheme}>Switch light or dark</button></div></section>
+  </>;
+}
+
+export function ReminderSettings({ on, time, hosted }: { on: boolean; time: string; hosted: boolean }) {
+  const [state, setState] = useState<"checking" | "insecure" | "install" | "unsupported" | "off" | "on">("checking");
+  const [at, setAt] = useState(time);
+  const [note, setNote] = useState("");
+  const { busy, error, run } = useAction();
+  useEffect(() => { (async () => {
+    if (!isSecureContext) return setState("insecure");
+    const apple = /iPhone|iPad/.test(navigator.userAgent) && !matchMedia("(display-mode: standalone)").matches;
+    if (!("PushManager" in window) || !("serviceWorker" in navigator)) return setState(apple ? "install" : "unsupported");
+    const registration = await navigator.serviceWorker.register("/sw.js");
+    setState((await registration.pushManager.getSubscription()) ? "on" : "off");
+  })().catch(() => setState("unsupported")); }, []);
+
+  const enable = () => run(async () => {
+    if ((await Notification.requestPermission()) !== "granted") throw new Error("Notifications are blocked. Allow them for this site in your browser's settings, then try again.");
+    const { key } = await send("GET", "/api/push");
+    const registration = await navigator.serviceWorker.ready;
+    const subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }).catch(() => { throw new Error("This browser couldn't reach its notification service. Try Chrome, Edge, Firefox or Safari."); });
+    await send("POST", "/api/push", subscription.toJSON());
+    await send("PATCH", "/api/settings", { timezone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+    setState("on");
+  });
+  const disable = () => run(async () => {
+    const subscription = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
+    if (subscription) { await send("DELETE", "/api/push", { endpoint: subscription.endpoint }); await subscription.unsubscribe(); }
+    setState("off"); setNote("");
+  });
+  return <section className="stack">
+    <h2>Morning reminder</h2>
+    {state === "insecure" && <p className="soft">Notifications need a secure (https) address. They work on the laptop that runs the app, and on your phone once the app is hosted. The README explains how.</p>}
+    {state === "install" && <p className="soft">On iPhone, first tap Share, then Add to Home Screen. Open Tutor from there and come back to this page.</p>}
+    {state === "unsupported" && <p className="soft">This browser can't show notifications.</p>}
+    {state === "off" && <><p className="soft">Get today's list as a notification on this device.</p><div><button className="btn" disabled={busy} onClick={enable}>Turn on notifications</button></div></>}
+    {state === "on" && <div className="row"><span>On for this device.</span><button className="link" disabled={busy} onClick={() => run(async () => { const { sent } = await send("PUT", "/api/push"); setNote(sent ? "Test sent" : "The test couldn't be delivered"); }, false)}>Send a test</button><button className="link" disabled={busy} onClick={disable}>Turn off</button><span className="soft" role="status">{note}</span></div>}
+    {on && !hosted && <form className="row" onSubmit={(e) => { e.preventDefault(); run(async () => { await send("PATCH", "/api/settings", { reminder_time: at }); setNote("Time saved"); }); }}>
+      <label htmlFor="time">Send it at</label><input id="time" type="time" required style={{ width: "9rem" }} value={at} onChange={(e) => setAt(e.target.value)} /><button className="btn" disabled={busy}>Save time</button>{state !== "on" && <span className="soft">{note}</span>}</form>}
+    {on && <p className="soft small">{hosted ? "Hosted on Vercel, the time is set in vercel.json." : "The app has to be running at that time. If your laptop was asleep, the reminder arrives once it wakes."}</p>}
+    <Problem>{error}</Problem>
+  </section>;
+}

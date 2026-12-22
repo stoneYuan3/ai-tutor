@@ -1,0 +1,130 @@
+import { createAnthropic } from "@ai-sdk/anthropic";
+import { createGoogleGenerativeAI } from "@ai-sdk/google";
+import { createOpenAI } from "@ai-sdk/openai";
+import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
+import { generateText, streamText, type LanguageModel, type ModelMessage } from "ai";
+import { z } from "zod";
+import { decrypt } from "./crypto";
+import { query } from "./db";
+import { UserError } from "./errors";
+import { provider, type ProviderId } from "./providers";
+
+export type Connection = { provider: ProviderId; baseUrl: string; model: string; apiKey?: string };
+
+export async function activeConnection(): Promise<Connection> {
+  const [row] = await query(`select c.* from settings s join connections c on c.provider = s.active_provider`);
+  if (!row) throw new UserError("Connect an AI model in Settings first.");
+  return { provider: row.provider, baseUrl: row.base_url, model: row.model, apiKey: row.api_key ? decrypt(row.api_key) : undefined };
+}
+
+function languageModel(c: Connection): LanguageModel {
+  const baseURL = c.baseUrl || provider(c.provider)!.baseUrl;
+  switch (c.provider) {
+    case "anthropic": return createAnthropic({ apiKey: c.apiKey, baseURL })(c.model);
+    case "openai": return createOpenAI({ apiKey: c.apiKey, baseURL })(c.model);
+    case "google": return createGoogleGenerativeAI({ apiKey: c.apiKey, baseURL })(c.model);
+    default: return createOpenAICompatible({ name: c.provider, apiKey: c.apiKey, baseURL })(c.model);
+  }
+}
+
+const options = (c: Connection, seconds = 280) => ({
+  model: languageModel(c),
+  abortSignal: AbortSignal.timeout(seconds * 1000),
+  // These two reserve or cap output by default, so ask for a sensible amount.
+  ...(c.provider === "anthropic" || c.provider === "openrouter" ? { maxOutputTokens: 16000 } : {}),
+});
+
+export async function testConnection(c: Connection) {
+  await generateText({ ...options(c, 60), maxRetries: 0, prompt: "Reply with the single word: ready" });
+}
+
+/** Finds the JSON object in a reply, even if the model wrapped it in prose or a code fence. */
+export function extractJson(text: string): unknown {
+  const body = text.replace(/<think>[\s\S]*?<\/think>/g, "");
+  const start = body.indexOf("{");
+  const end = body.lastIndexOf("}");
+  if (start < 0 || end <= start) throw new Error("The reply had no JSON object in it.");
+  return JSON.parse(body.slice(start, end + 1));
+}
+
+/**
+ * Asks for JSON in plain text and checks it against a schema, giving the model one chance to fix mistakes.
+ * Providers' own "structured output" features differ a lot; this works with all of them.
+ */
+export async function askJson<S extends z.ZodType>(schema: S, system: string, prompt: string): Promise<z.infer<S>> {
+  const connection = await activeConnection();
+  const messages: ModelMessage[] = [{
+    role: "user",
+    content: `${prompt}\n\nReply with one JSON object and nothing else. It must match this JSON Schema:\n${JSON.stringify(z.toJSONSchema(schema, { io: "input" }))}`,
+  }];
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const { text } = await generateText({ ...options(connection, process.env.VERCEL ? 140 : 290), maxRetries: 1, instructions: system, messages });
+    try {
+      return schema.parse(extractJson(text));
+    } catch (error) {
+      const problem = error instanceof z.ZodError ? z.prettifyError(error) : (error as Error).message;
+      console.warn(`[ai] ${connection.model} sent an unusable reply (attempt ${attempt + 1}): ${problem.slice(0, 500)}`);
+      messages.push({ role: "assistant", content: text || "(empty)" }, { role: "user", content: `That can't be used:\n${problem.slice(0, 2000)}\n\nSend the full corrected JSON object and nothing else.` });
+    }
+  }
+  throw new UserError(`${connection.model} didn't return a usable answer. Try again, or pick a stronger model in Settings.`, 502);
+}
+
+/** Streams plain text to the browser and saves it once it is complete. */
+export async function streamReply(system: string, messages: ModelMessage[], save: (text: string) => Promise<unknown>) {
+  const connection = await activeConnection();
+  let failure: unknown;
+  const result = streamText({ ...options(connection), instructions: system, messages, onError: ({ error }) => { failure = error; } });
+  const reader = result.textStream[Symbol.asyncIterator]();
+
+  // Wait for the first words, so a rejected key or model still becomes a normal error response.
+  let first = await reader.next();
+  while (!first.done && !first.value) first = await reader.next();
+  if (first.done) throw failure ?? new UserError("The model sent an empty reply. Try again.", 502);
+
+  let text = first.value;
+  const encoder = new TextEncoder();
+  const body = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      let open = true;
+      const send = (part: string) => { if (open) try { controller.enqueue(encoder.encode(part)); } catch { open = false; } };
+      send(text);
+      try {
+        for (let next = await reader.next(); !next.done; next = await reader.next()) {
+          text += next.value;
+          send(next.value);
+        }
+        if (failure) throw failure;
+        await save(text);
+        if (open) controller.close();
+      } catch (error) {
+        console.error("[ai] stream failed", error);
+        if (open) controller.error(error);
+      }
+    },
+  });
+  return new Response(body, { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", "X-Accel-Buffering": "no" } });
+}
+
+/** The models a provider currently offers, straight from its API. */
+export async function listModels(c: Omit<Connection, "model">): Promise<string[]> {
+  const base = (c.baseUrl || provider(c.provider)!.baseUrl).replace(/\/$/, "");
+  const headers: Record<string, string> =
+    c.provider === "anthropic" ? { "x-api-key": c.apiKey ?? "", "anthropic-version": "2023-06-01" }
+    : c.provider === "google" ? { "x-goog-api-key": c.apiKey ?? "" }
+    : c.apiKey ? { Authorization: `Bearer ${c.apiKey}` } : {};
+  const suffix = c.provider === "anthropic" ? "?limit=1000" : c.provider === "google" ? "?pageSize=1000" : "";
+  let response: Response;
+  try {
+    response = await fetch(`${base}/models${suffix}`, { headers, signal: AbortSignal.timeout(20_000) });
+  } catch {
+    throw new UserError(c.provider === "ollama" ? "Couldn't reach Ollama. Check that it is running." : `Couldn't reach ${base}.`, 502);
+  }
+  if (response.status === 401 || response.status === 403) throw new UserError("The provider rejected this API key.", 502);
+  if (!response.ok) throw new UserError(`The provider couldn't list its models (error ${response.status}). You can still type a model name.`, 502);
+  const data: any = await response.json();
+  const names: string[] = c.provider === "google"
+    ? (data.models ?? []).filter((m: any) => m.supportedGenerationMethods?.includes("generateContent")).map((m: any) => m.name.replace("models/", ""))
+    : (data.data ?? []).map((m: any) => m.id);
+  return c.provider === "anthropic" ? names : names.sort();
+}

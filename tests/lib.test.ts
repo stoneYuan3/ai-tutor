@@ -1,0 +1,55 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { extractJson } from "../src/lib/ai";
+import { parseGitHubUrl } from "../src/lib/github";
+import { checkLink, isPrivateAddress } from "../src/lib/links";
+import { nextStudyDates, rollForward, studyDates, today } from "../src/lib/schedule";
+
+const day = (id: string, date: string, completed_on: string | null = null) => ({ id, date, completed_on });
+
+test("study dates follow the chosen weekdays", () => {
+  assert.deepEqual(studyDates("2026-12-22", 7, [1, 2, 3, 4, 5]), ["2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25", "2026-12-28"]);
+  assert.deepEqual(nextStudyDates("2026-12-26", 2, [1]), ["2026-12-28", "2027-01-04"]);
+});
+test("missed days slide forward in order", () => {
+  const days = [day("a", "2026-12-21", "2026-12-21"), day("b", "2026-12-22"), day("c", "2026-12-23")];
+  assert.deepEqual(rollForward(days, "2026-12-24", [1, 2, 3, 4, 5]), [{ id: "b", date: "2026-12-24" }, { id: "c", date: "2026-12-25" }]);
+  assert.deepEqual(rollForward(days, "2026-12-22", [1, 2, 3, 4, 5]), []);
+});
+test("today depends on the time zone", () => {
+  const now = new Date("2026-12-23T03:00:00Z");
+  assert.equal(today("America/New_York", now), "2026-12-22");
+  assert.equal(today("Asia/Shanghai", now), "2026-12-23");
+});
+test("JSON is found inside prose, fences and thinking", () => {
+  assert.deepEqual(extractJson('<think>{no}</think>Sure:\n```json\n{"a":1}\n```'), { a: 1 });
+  assert.throws(() => extractJson("no object here"));
+});
+test("GitHub links", () => {
+  assert.deepEqual(parseGitHubUrl("https://github.com/a/b/pull/12/files"), { api: "/repos/a/b/pulls/12", label: "Pull request 12" });
+  assert.deepEqual(parseGitHubUrl("https://github.com/a/b.git"), { repo: "/repos/a/b" });
+  assert.deepEqual(parseGitHubUrl("https://github.com/a/b/tree/feature/x"), { repo: "/repos/a/b", ref: "feature/x" });
+  assert.throws(() => parseGitHubUrl("https://evil.example/a/b"));
+  assert.throws(() => parseGitHubUrl("https://github.com.evil.example/a/b"));
+});
+test("private addresses are recognised", () => {
+  for (const ip of ["127.0.0.1", "10.1.1.1", "192.168.1.1", "172.20.0.1", "169.254.169.254", "::1", "fd00::1", "::ffff:127.0.0.1"]) assert.equal(isPrivateAddress(ip), true, ip);
+  for (const ip of ["93.184.216.34", "2606:4700::1111"]) assert.equal(isPrivateAddress(ip), false, ip);
+});
+test("links are classified", async () => {
+  const resolve = (async (host: string) => [{ address: host === "inside.test" ? "10.0.0.1" : "93.184.216.34", family: 4 }]) as any;
+  const reply = (status: number, body = "", headers = {}) => (async () => new Response(body, { status, headers })) as any;
+  assert.equal(await checkLink("https://a.test/", resolve, reply(200, "<title>Docs</title>")), "ok");
+  assert.equal(await checkLink("https://a.test/", resolve, reply(200, "<title>Page not found</title>")), "dead");
+  assert.equal(await checkLink("https://a.test/", resolve, reply(404)), "dead");
+  assert.equal(await checkLink("https://a.test/", resolve, reply(403)), "unverified");
+  assert.equal(await checkLink("https://inside.test/", resolve, reply(200)), "dead");
+  assert.equal(await checkLink("https://a.test/", resolve, reply(302, "", { location: "https://inside.test/" })), "dead");
+  assert.equal(await checkLink("not a link", resolve, reply(200)), "dead");
+  const missing = (only?: string) => (async (host: string) => {
+    if (!only || host === only) throw Object.assign(new Error(), { code: "ENOTFOUND" });
+    return [{ address: "93.184.216.34", family: 4 }];
+  }) as any;
+  assert.equal(await checkLink("https://gone.test/", missing("gone.test"), reply(200)), "dead");
+  assert.equal(await checkLink("https://a.test/", missing(), reply(200)), "unverified");
+});
