@@ -1,7 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { validSession } from "@/lib/crypto";
-
-const LOCAL = new Set(["localhost", "127.0.0.1", "[::1]"]);
+import { isLocalHost } from "@/lib/local";
 
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -19,10 +18,11 @@ export function proxy(request: NextRequest) {
   }
 
   if (!process.env.APP_PASSWORD) {
-    const local = LOCAL.has(host.replace(/:\d+$/, "")) && !process.env.VERCEL;
-    return local ? NextResponse.next() : deny(403, "Set APP_PASSWORD before opening this app from another device.");
+    return isLocalHost(host) ? NextResponse.next() : deny(403, "Set APP_PASSWORD before opening this app from another device.");
   }
 
+  // OpenAI returns to 127.0.0.1, where the session cookie for localhost isn't sent. The route checks its own one-time secret.
+  if (pathname === "/auth/callback" && isLocalHost(host)) return NextResponse.next();
   if (pathname === "/login" || pathname === "/api/login") return NextResponse.next();
   if (validSession(request.cookies.get("session")?.value)) return NextResponse.next();
   return isApi ? deny(401, "Sign in again to continue.") : NextResponse.redirect(new URL("/login", request.url));

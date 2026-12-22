@@ -106,9 +106,21 @@ create table if not exists push_subscriptions (
   data jsonb not null
 );
 
+create table if not exists chatgpt (
+  id int primary key default 1 check (id = 1),
+  host_id text,
+  client_id text,
+  sub text,
+  email text,
+  tokens text,
+  expires_at timestamptz,
+  pending text
+);
+insert into chatgpt (id) values (1) on conflict do nothing;
+
 -- Supabase publishes tables in this schema through its web API. With row level security on and no
 -- policies, that API can read nothing. The app connects as the tables' owner, so it isn't affected.
-${["settings", "connections", "plans", "days", "tasks", "messages", "skills", "push_subscriptions"].map((t) => `alter table ${t} enable row level security;`).join("\n")}
+${["settings", "connections", "plans", "days", "tasks", "messages", "skills", "push_subscriptions", "chatgpt"].map((t) => `alter table ${t} enable row level security;`).join("\n")}
 `;
 
 /** Encrypts every connection to a remote database. */

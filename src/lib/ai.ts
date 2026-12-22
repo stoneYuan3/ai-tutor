@@ -2,13 +2,15 @@ import { createAnthropic } from "@ai-sdk/anthropic";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createOpenAI } from "@ai-sdk/openai";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
-import { generateText, streamText, type LanguageModel, type ModelMessage } from "ai";
+import { generateText, streamText, type LanguageModel } from "ai";
 import { z } from "zod";
+import { planModels, planReply } from "./chatgpt";
 import { decrypt } from "./crypto";
 import { query } from "./db";
 import { UserError } from "./errors";
 import { provider, type ProviderId } from "./providers";
 
+export type Message = { role: "user" | "assistant"; content: string };
 export type Connection = { provider: ProviderId; baseUrl: string; model: string; apiKey?: string };
 
 export async function activeConnection(): Promise<Connection> {
@@ -34,8 +36,16 @@ const options = (c: Connection, seconds = 280) => ({
   ...(c.provider === "anthropic" || c.provider === "openrouter" ? { maxOutputTokens: 16000 } : {}),
 });
 
+/** One complete answer. ChatGPT plans can only stream, so that reply is collected first. */
+async function ask(c: Connection, system: string, messages: Message[], seconds: number, maxRetries: number) {
+  if (c.provider !== "chatgpt") return (await generateText({ ...options(c, seconds), maxRetries, instructions: system, messages })).text;
+  let text = "";
+  for await (const part of planReply(c.model, system, messages, AbortSignal.timeout(seconds * 1000))) text += part;
+  return text;
+}
+
 export async function testConnection(c: Connection) {
-  await generateText({ ...options(c, 60), maxRetries: 0, prompt: "Reply with the single word: ready" });
+  await ask(c, "You are checking that a connection works.", [{ role: "user", content: "Reply with the single word: ready" }], 60, 0);
 }
 
 /** Finds the JSON object in a reply, even if the model wrapped it in prose or a code fence. */
@@ -53,12 +63,12 @@ export function extractJson(text: string): unknown {
  */
 export async function askJson<S extends z.ZodType>(schema: S, system: string, prompt: string): Promise<z.infer<S>> {
   const connection = await activeConnection();
-  const messages: ModelMessage[] = [{
+  const messages: Message[] = [{
     role: "user",
     content: `${prompt}\n\nReply with one JSON object and nothing else. It must match this JSON Schema:\n${JSON.stringify(z.toJSONSchema(schema, { io: "input" }))}`,
   }];
   for (let attempt = 0; attempt < 2; attempt++) {
-    const { text } = await generateText({ ...options(connection, process.env.VERCEL ? 140 : 290), maxRetries: 1, instructions: system, messages });
+    const text = await ask(connection, system, messages, process.env.VERCEL ? 140 : 290, 1);
     try {
       return schema.parse(extractJson(text));
     } catch (error) {
@@ -71,11 +81,13 @@ export async function askJson<S extends z.ZodType>(schema: S, system: string, pr
 }
 
 /** Streams plain text to the browser and saves it once it is complete. */
-export async function streamReply(system: string, messages: ModelMessage[], save: (text: string) => Promise<unknown>) {
+export async function streamReply(system: string, messages: Message[], save: (text: string) => Promise<unknown>) {
   const connection = await activeConnection();
   let failure: unknown;
-  const result = streamText({ ...options(connection), instructions: system, messages, onError: ({ error }) => { failure = error; } });
-  const reader = result.textStream[Symbol.asyncIterator]();
+  const parts: AsyncIterable<string> = connection.provider === "chatgpt"
+    ? planReply(connection.model, system, messages, AbortSignal.timeout(280_000))
+    : streamText({ ...options(connection), instructions: system, messages, onError: ({ error }) => { failure = error; } }).textStream;
+  const reader = parts[Symbol.asyncIterator]();
 
   // Wait for the first words, so a rejected key or model still becomes a normal error response.
   let first = await reader.next();
@@ -108,6 +120,7 @@ export async function streamReply(system: string, messages: ModelMessage[], save
 
 /** The models a provider currently offers, straight from its API. */
 export async function listModels(c: Omit<Connection, "model">): Promise<string[]> {
+  if (c.provider === "chatgpt") return planModels();
   const base = (c.baseUrl || provider(c.provider)!.baseUrl).replace(/\/$/, "");
   const headers: Record<string, string> =
     c.provider === "anthropic" ? { "x-api-key": c.apiKey ?? "", "anthropic-version": "2023-06-01" }

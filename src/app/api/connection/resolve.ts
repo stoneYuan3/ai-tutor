@@ -11,7 +11,7 @@ export async function resolveConnection(json: unknown) {
   const input = body.parse(json);
   const info = provider(input.provider);
   if (!info) throw new UserError("Pick a provider from the list.");
-  const baseUrl = input.baseUrl.replace(/\/+$/, "") || info.baseUrl;
+  const baseUrl = info.id === "chatgpt" ? info.baseUrl : input.baseUrl.replace(/\/+$/, "") || info.baseUrl;
   if (!URL.canParse(baseUrl) || !/^https?:/.test(baseUrl)) throw new UserError("Enter the address of the service, starting with https://");
   const [saved] = await query(`select base_url, api_key from connections where provider = $1`, [info.id]);
   // A saved key is only ever sent back to the address it was saved for.

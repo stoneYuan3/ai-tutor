@@ -9,15 +9,44 @@ import { toggleTheme } from "./nav";
 export type SavedConnection = { provider: ProviderId; base_url: string; model: string; has_key: boolean };
 const Saved = ({ when }: { when: boolean }) => <span className="soft" role="status">{when ? "Saved" : ""}</span>;
 
-export function ModelSettings({ saved, active, hasPlan }: { saved: SavedConnection[]; active: string | null; hasPlan: boolean }) {
-  const [id, setId] = useState<ProviderId>((active as ProviderId) ?? "openrouter");
+type ChatGPT = { email: string | null; signedIn: boolean; known: boolean; local: boolean; result?: string };
+
+export function ModelSettings({ saved, active, hasPlan, chatgpt }: { saved: SavedConnection[]; active: string | null; hasPlan: boolean; chatgpt: ChatGPT }) {
+  const [id, setId] = useState<ProviderId>(chatgpt.result ? "chatgpt" : (active as ProviderId) ?? "openrouter");
   return <section className="stack">
     <h2>AI model</h2>
     {saved.length > 1 && <p className="soft">Now using {saved.find((s) => s.provider === active)?.model}. Your saved models: {saved.map((s) => s.model).join(", ")}.</p>}
     <fieldset><legend className="sr">Provider</legend><div className="choices" style={{ marginTop: 0 }}>{PROVIDERS.map((p) => (
       <label key={p.id}><input type="radio" name="provider" checked={id === p.id} onChange={() => setId(p.id)} />{p.label}</label>))}</div></fieldset>
-    <Connection key={id} id={id} saved={saved.find((s) => s.provider === id)} active={active === id} hasPlan={hasPlan} />
+    {id === "chatgpt" && <ChatGPTSignIn state={chatgpt} />}
+    {(id !== "chatgpt" || chatgpt.signedIn) && <Connection key={id} id={id} saved={saved.find((s) => s.provider === id)} active={active === id} hasPlan={hasPlan} />}
   </section>;
+}
+
+const RESULTS: Record<string, string> = {
+  denied: "You didn't allow access, so nothing was connected.",
+  expired: "That sign-in took too long or was already used. Start again.",
+  "no-plan": "You're signed in, but using your plan wasn't allowed. Sign in again and allow it, or pick another provider.",
+  "other-account": "That's a different ChatGPT account from last time. To switch, choose Use a different account.",
+  failed: "OpenAI couldn't complete the sign-in. Try again.",
+};
+
+function ChatGPTSignIn({ state }: { state: ChatGPT }) {
+  const { busy, error, run } = useAction();
+  const [note, setNote] = useState("");
+  const go = (differentAccount: boolean) => run(async () => { location.href = (await send("POST", "/api/chatgpt", { differentAccount })).url; }, false);
+  if (state.signedIn) return <div className="stack">
+    <div className="row"><span>Signed in{state.email ? ` as ${state.email}` : ""}.</span><button className="link" disabled={busy} onClick={() => run(async () => {
+      const { confirmed } = await send("DELETE", "/api/chatgpt");
+      setNote(confirmed ? "" : "You're signed out here, but OpenAI didn't confirm it. To be sure, disconnect Tutor in ChatGPT's settings.");
+    })}>Sign out</button></div><Problem>{error}</Problem></div>;
+  return <div className="stack">
+    <p className="soft">Uses your ChatGPT subscription instead of an API key. It shares the usage limits of your plan.</p>
+    <Problem>{error || note || RESULTS[state.result ?? ""]}</Problem>
+    {state.local ? <div className="row"><button className="btn primary" disabled={busy} onClick={() => go(false)}>Sign in with ChatGPT</button>
+      {state.known && <button className="link" disabled={busy} onClick={() => go(true)}>Use a different account</button>}</div>
+      : <p>You can only sign in on the laptop that runs the app. If both use the same database, the sign-in then works here too.</p>}
+  </div>;
 }
 
 function Connection({ id, saved, active, hasPlan }: { id: ProviderId; saved?: SavedConnection; active: boolean; hasPlan: boolean }) {
@@ -27,20 +56,25 @@ function Connection({ id, saved, active, hasPlan }: { id: ProviderId; saved?: Sa
   const [ready, setReady] = useState(false);
   const list = useAction(), save = useAction();
   const load = () => list.run(async () => { const r = await send("POST", "/api/connection/models", { provider: id, ...form }); setModels(r.models); }, false);
+  const plan = id === "chatgpt";
+  useEffect(() => { if (plan) load(); }, []);
   return <form className="stack" onSubmit={(e) => { e.preventDefault(); setReady(false); save.run(async () => { await send("POST", "/api/connection", { provider: id, ...form }); set({ ...form, apiKey: "" }); setReady(true); }); }}>
-    <p className="soft">{info.note}</p>
+    {!plan && <p className="soft">{info.note}</p>}
     {(id === "custom" || id === "ollama") && <div className="field"><label htmlFor="url">Address</label><input id="url" type="url" required value={form.baseUrl} onChange={(e) => set({ ...form, baseUrl: e.target.value })} placeholder="https://api.example.com/v1" /></div>}
     {info.key !== "none" && <div className="field"><label htmlFor="key">API key{info.key === "optional" ? " (if it needs one)" : ""}</label>
       <input id="key" type="password" autoComplete="off" value={form.apiKey} onChange={(e) => set({ ...form, apiKey: e.target.value })} placeholder={saved?.has_key ? "Saved. Paste a new one to replace it" : ""} />
       <p className="soft small">Stored encrypted, and only sent to this provider.{info.keyUrl && <> <a href={info.keyUrl} target="_blank" rel="noreferrer">Get a key</a></>}</p></div>}
     <div className="field"><label htmlFor="model">Model</label>
-      <input id="model" list="models" required autoComplete="off" value={form.model} onChange={(e) => set({ ...form, model: e.target.value })} placeholder={models.length ? `Choose from ${models.length} models` : "Type a name, or load the list"} />
-      <datalist id="models">{models.map((m) => <option key={m} value={m} />)}</datalist>
-      <div><button type="button" className="link" disabled={list.busy} onClick={load}>{list.busy ? "Loading models" : models.length ? `${models.length} models loaded. Click the box to browse` : "Load available models"}</button></div>
+      {plan ? <select id="model" required disabled={!models.length} value={form.model} onChange={(e) => set({ ...form, model: e.target.value })}>
+        <option value="">{list.busy ? "Loading your plan's models" : "Choose a model"}</option>
+        {[...new Set([...models, ...(form.model ? [form.model] : [])])].map((m) => <option key={m}>{m}</option>)}
+      </select> : <><input id="model" list="models" required autoComplete="off" value={form.model} onChange={(e) => set({ ...form, model: e.target.value })} placeholder={models.length ? `Choose from ${models.length} models` : "Type a name, or load the list"} />
+      <datalist id="models">{models.map((m) => <option key={m} value={m} />)}</datalist></>}
+      <div hidden={plan && !list.error}><button type="button" className="link" disabled={list.busy} onClick={load}>{list.busy ? "Loading models" : models.length ? `${models.length} models loaded. Click the box to browse` : "Load available models"}</button></div>
       <Problem>{list.error}</Problem></div>
     <Problem>{save.error}</Problem>
     {save.busy ? <Waiting>Trying the model</Waiting> : <div className="row"><button className="btn primary">{active ? "Test and save" : "Use this model"}</button>
-      {saved && <button type="button" className="link" onClick={() => save.run(() => send("DELETE", "/api/connection", { provider: id }))}>Remove</button>}
+      {saved && !plan && <button type="button" className="link" onClick={() => save.run(() => send("DELETE", "/api/connection", { provider: id }))}>Remove</button>}
       {ready && <span role="status">It works. {!hasPlan && <Link href="/new">Create your first plan</Link>}</span>}</div>}
   </form>;
 }

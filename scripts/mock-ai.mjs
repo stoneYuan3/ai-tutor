@@ -1,6 +1,7 @@
 // A stand-in for an AI provider, for developing without a key. It speaks the OpenAI format with canned answers.
 // Run it, then in Settings choose "Other" with the address http://localhost:4010/v1 and the model "mock".
 import { createServer } from "node:http";
+import { chatgpt } from "./mock-chatgpt.mjs";
 
 const days = ["Sketch the API before any code", "Create the project and its first route", "Store notes in a database", "Validate what comes in", "Handle errors in one place", "Catch up and tidy", "Write tests that matter", "Add search", "Protect it with a login", "Ship it and write the README"];
 const plan = (n) => ({
@@ -23,11 +24,7 @@ const review = (good) => ({
 const lesson = "## Name things, not actions\n\nThe method already says what happens. The path only needs to say **what** it happens to.\n\n```ts\n// The verb is in the method, so the path stays a noun.\napp.get(\"/notes\", listNotes);\napp.post(\"/notes\", createNote);\n```\n\nThink of a React component: you'd call it `NoteList`, not `RenderNoteList`. Rendering is implied.\n\n## When to break the rule\n\nSome actions don't fit a noun, such as sending an email. A path like `/notes/:id/share` is fine. Reach for it last, not first.\n\n" + "Good names also survive change. If storage moves from a file to a database, `/notes` is still correct, and no client has to be updated.\n\n".repeat(6);
 
 let broken = 0;
-createServer(async (request, response) => {
-  if (request.url.endsWith("/models")) return response.end(JSON.stringify({ data: [{ id: "mock" }, { id: "mock-invalid-json" }] }));
-  let raw = "";
-  for await (const chunk of request) raw += chunk;
-  const { messages, stream, model } = JSON.parse(raw);
+async function answer(messages, model) {
   const text = messages.map((m) => (typeof m.content === "string" ? m.content : m.content.map((c) => c.text).join(""))).join("\n");
   await new Promise((r) => setTimeout(r, Number(process.env.MOCK_DELAY ?? 900)));
   let reply = "Before I answer: what have you tried so far?\n\nA small hint: look at what happens when the same request arrives **twice**.";
@@ -38,6 +35,16 @@ createServer(async (request, response) => {
   else if (text.includes("Review this the way")) reply = JSON.stringify(review(/404|idempotent/.test(text.split("<<<SUBMISSION")[1])));
   else if (text.includes("Write the lesson")) reply = lesson;
   if (reply.startsWith("{")) reply = model === "mock-invalid-json" || broken++ % 3 === 0 && !text.includes("can't be used") ? "Sure! Here it is: {\"title\": " : "Here you go:\n```json\n" + reply + "\n```";
+  return reply;
+}
+
+createServer(async (request, response) => {
+  if (request.url === "/v1/models") return response.end(JSON.stringify({ data: [{ id: "mock" }, { id: "mock-invalid-json" }] }));
+  let raw = "";
+  for await (const chunk of request) raw += chunk;
+  if (await chatgpt(request, response, raw, answer)) return;
+  const { messages, stream, model } = JSON.parse(raw);
+  const reply = await answer(messages, model);
   if (!stream) return response.setHeader("Content-Type", "application/json").end(JSON.stringify({ id: "1", object: "chat.completion", created: 1, model, choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: reply } }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } }));
   response.setHeader("Content-Type", "text/event-stream");
   const event = (delta, finish_reason = null) => response.write(`data: ${JSON.stringify({ id: "1", object: "chat.completion.chunk", created: 1, model, choices: [{ index: 0, delta, finish_reason }] })}\n\n`);

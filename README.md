@@ -19,6 +19,7 @@ Open <http://localhost:3000>, connect an AI model, and create a plan. There is n
 
 Choose any of these in Settings, and switch whenever you want. Your plan and progress stay the same.
 
+- **ChatGPT plan**: sign in with your ChatGPT account and use your subscription, with no API key. It shares your plan's usage limits. Sign in on the laptop that runs the app. A hosted copy using the same `DATABASE_URL` and `APP_SECRET` can then use that sign-in too.
 - **OpenRouter, Anthropic, OpenAI, Google**: paste an API key. Usage is billed by the provider, separately from any chat subscription.
 - **Ollama**: free, on your own computer. Small models often struggle to write a whole plan. If answers get cut off, raise Ollama's context length to at least 16k.
 - **Other**: any service with an OpenAI-compatible API.
@@ -62,6 +63,7 @@ Notifications also work on your laptop without hosting, as long as the app is ru
 |---|---|
 | `src/lib/tutor.ts` | Prompts and the learning loop |
 | `src/lib/ai.ts` | Talking to any provider |
+| `src/lib/chatgpt.ts` | Sign in with ChatGPT |
 | `src/lib/db.ts` | Tables, and the switch between built-in and hosted Postgres |
 | `src/lib/schedule.ts` | Study dates |
 | `src/app/api` | The API |
@@ -75,4 +77,4 @@ npm test
 npm run mock-ai   # a pretend AI provider, so you can click around without a key
 ```
 
-With the mock running, choose **Other** in Settings, use the address `http://localhost:4010/v1` and the model `mock`.
+With the mock running, choose **Other** in Settings, use the address `http://localhost:4010/v1` and the model `mock`. It can also stand in for ChatGPT sign-in; `scripts/mock-chatgpt.mjs` says how.
