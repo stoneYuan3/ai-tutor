@@ -105,13 +105,31 @@ create table if not exists push_subscriptions (
   endpoint text primary key,
   data jsonb not null
 );
+
+-- Supabase publishes tables in this schema through its web API. With row level security on and no
+-- policies, that API can read nothing. The app connects as the tables' owner, so it isn't affected.
+${["settings", "connections", "plans", "days", "tasks", "messages", "skills", "push_subscriptions"].map((t) => `alter table ${t} enable row level security;`).join("\n")}
 `;
+
+/** Encrypts every connection to a remote database. */
+export function connectionOptions(value: string) {
+  const url = new URL(value);
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  const supabase = /\.supabase\.(co|com)$/.test(url.hostname);
+  const ca = process.env.DATABASE_CA?.replace(/\\n/g, "\n");
+  for (const name of ["sslmode", "uselibpqcompat"]) url.searchParams.delete(name); // these would override the ssl option below
+  return {
+    connectionString: url.href,
+    // Supabase signs its certificates itself, so they can only be verified with DATABASE_CA.
+    ssl: local ? false : { ca, rejectUnauthorized: !supabase || !!ca },
+  };
+}
 
 async function open(): Promise<Database> {
   const url = process.env.DATABASE_URL;
   if (url) {
     const { Pool } = await import("pg");
-    const pool = new Pool({ connectionString: url, max: 5 });
+    const pool = new Pool({ ...connectionOptions(url), max: 5 });
     const tx: Database["tx"] = async (fn) => {
       const client = await pool.connect();
       try {

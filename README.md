@@ -38,9 +38,13 @@ It prints the address to open on your phone. Stop `npm run dev` first. This conn
 
 **Anywhere, with morning notifications.** Browsers only allow notifications on secure (https) sites, so the app has to be hosted. On Vercel:
 
-1. Import this repository and attach a Postgres database, such as Neon.
-2. Set `DATABASE_URL`, `APP_PASSWORD`, `APP_SECRET` and `CRON_SECRET` (see `.env.example`).
+1. Create a [Supabase](https://supabase.com) project. Under **Connect**, copy the **Transaction pooler** address and put your database password in it. That is your `DATABASE_URL`. The app creates its own tables.
+2. Import this repository into Vercel and set `DATABASE_URL`, `APP_PASSWORD`, `APP_SECRET` and `CRON_SECRET` (see `.env.example`).
 3. Open the site on your phone, add it to the Home Screen, then turn on notifications in Settings.
+
+To use the same data on your laptop, put the same `DATABASE_URL` and `APP_SECRET` in `.env.local`. Progress already in `./data` isn't copied across.
+
+Supabase pauses free projects after a week with little activity. If that happens, restore the project from its dashboard.
 
 The reminder time is set in `vercel.json`, in UTC. The default, `0 15 * * *`, is 15:00 UTC, so change the hour to match your morning. On Vercel's free plan it can arrive up to an hour late.
 

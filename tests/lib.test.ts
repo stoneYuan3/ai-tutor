@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { connectionOptions } from "../src/lib/db";
 import { extractJson } from "../src/lib/ai";
 import { parseGitHubUrl } from "../src/lib/github";
 import { checkLink, isPrivateAddress } from "../src/lib/links";
@@ -52,4 +53,11 @@ test("links are classified", async () => {
   }) as any;
   assert.equal(await checkLink("https://gone.test/", missing("gone.test"), reply(200)), "dead");
   assert.equal(await checkLink("https://a.test/", missing(), reply(200)), "unverified");
+});
+test("remote databases are always encrypted", () => {
+  assert.equal(connectionOptions("postgres://u:p@localhost:5432/db").ssl, false);
+  const supabase = connectionOptions("postgres://u.ref:p%40ss@aws-0-x.pooler.supabase.com:6543/postgres?sslmode=disable");
+  assert.deepEqual(supabase.ssl, { ca: undefined, rejectUnauthorized: false });
+  assert.equal(supabase.connectionString, "postgres://u.ref:p%40ss@aws-0-x.pooler.supabase.com:6543/postgres");
+  assert.deepEqual(connectionOptions("postgres://u:p@db.example.com/db").ssl, { ca: undefined, rejectUnauthorized: true });
 });
