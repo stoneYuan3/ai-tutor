@@ -16,7 +16,7 @@ async function teacher() {
 Write to the learner as "you", in ${language || "English"}, using plain words and short sentences. Leave code and established technical terms as they are.`;
 }
 
-async function learner() {
+export async function learner() {
   const settings = await getSettings();
   const skills = await getSkills();
   const recent = await query<{ title: string; kind: string; feedback: any; reviewed: boolean }>(

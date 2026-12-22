@@ -22,7 +22,7 @@ export async function notify(title: string, body: string) {
   let sent = 0;
   await Promise.all(devices.map(async (d) => {
     try {
-      await webpush.sendNotification(d.data, JSON.stringify({ title, body, url: "/" }), { TTL: 6 * 3600, timeout: 15_000 });
+      await webpush.sendNotification(d.data, JSON.stringify({ title, body, url: "/today" }), { TTL: 6 * 3600, timeout: 15_000 });
       sent++;
     } catch (error: any) {
       if (error.statusCode === 404 || error.statusCode === 410) await query(`delete from push_subscriptions where endpoint = $1`, [d.endpoint]);

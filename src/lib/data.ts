@@ -13,7 +13,7 @@ export type Day = { id: string; plan_id: string; position: number; date: string;
 export type Plan = { id: string; title: string; summary: string; why: string; interest: string; minutes_per_day: number; weekdays: number[]; status: "active" | "completed" | "ended"; created_at: string };
 export type Skill = { id: string; name: string; level: number; evidence: { note: string; date: string }[]; updated_at: string };
 export type Settings = {
-  about: string; language: string; timezone: string; minutes_per_day: number; weekdays: number[]; reminder_time: string; reminder_on: boolean;
+  about: string; instructions: string; language: string; timezone: string; minutes_per_day: number; weekdays: number[]; reminder_time: string; reminder_on: boolean;
   last_reminder: string; active_provider: string | null; github_token: string | null; vapid: { publicKey: string; privateKey: string } | null;
 };
 

@@ -75,12 +75,12 @@ function Connection({ id, saved, active, hasPlan }: { id: ProviderId; saved?: Sa
     <Problem>{save.error}</Problem>
     {save.busy ? <Waiting>Trying the model</Waiting> : <div className="row"><button className="btn primary">{active ? "Test and save" : "Use this model"}</button>
       {saved && !plan && <button type="button" className="link" onClick={() => save.run(() => send("DELETE", "/api/connection", { provider: id }))}>Remove</button>}
-      {ready && <span role="status">It works. {!hasPlan && <Link href="/new">Create your first plan</Link>}</span>}</div>}
+      {ready && <span role="status">It works. {!hasPlan && <Link href="/">Start chatting</Link>}</span>}</div>}
   </form>;
 }
 
-export function ProfileSettings({ about, language, hasToken }: { about: string; language: string; hasToken: boolean }) {
-  const [form, set] = useState({ about, language });
+export function ProfileSettings({ about, instructions, language, hasToken }: { about: string; instructions: string; language: string; hasToken: boolean }) {
+  const [form, set] = useState({ about, instructions, language });
   const [token, setToken] = useState("");
   const [done, setDone] = useState("");
   const a = useAction(), b = useAction();
@@ -88,7 +88,8 @@ export function ProfileSettings({ about, language, hasToken }: { about: string; 
     <form className="stack" onSubmit={(e) => { e.preventDefault(); a.run(async () => { await send("PATCH", "/api/settings", form); setDone("you"); }); }}>
       <h2>About you</h2>
       <div className="field"><label htmlFor="about">Experience and goals</label><textarea id="about" value={form.about} onChange={(e) => { set({ ...form, about: e.target.value }); setDone(""); }} placeholder="Your experience, the tools you use, and where you want to get to" /></div>
-      <div className="field" style={{ maxWidth: "20rem" }}><label htmlFor="language">Teach me in</label><input id="language" value={form.language} onChange={(e) => { set({ ...form, language: e.target.value }); setDone(""); }} /></div>
+      <div className="field"><label htmlFor="instructions">Instructions for every chat</label><textarea id="instructions" value={form.instructions} onChange={(e) => { set({ ...form, instructions: e.target.value }); setDone(""); }} placeholder="How you like answers: short, with examples, blunt about mistakes…" /></div>
+      <div className="field" style={{ maxWidth: "20rem" }}><label htmlFor="language">Preferred language</label><input id="language" value={form.language} onChange={(e) => { set({ ...form, language: e.target.value }); setDone(""); }} /></div>
       <Problem>{a.error}</Problem><div className="row"><button className="btn" disabled={a.busy}>Save</button><Saved when={done === "you"} /></div>
     </form>
     <form className="stack" onSubmit={(e) => { e.preventDefault(); b.run(async () => { await send("PATCH", "/api/settings", { github_token: token }); setToken(""); setDone("github"); }); }}>

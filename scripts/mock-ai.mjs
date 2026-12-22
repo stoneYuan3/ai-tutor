@@ -23,12 +23,21 @@ const review = (good) => ({
 });
 const lesson = "## Name things, not actions\n\nThe method already says what happens. The path only needs to say **what** it happens to.\n\n```ts\n// The verb is in the method, so the path stays a noun.\napp.get(\"/notes\", listNotes);\napp.post(\"/notes\", createNote);\n```\n\nThink of a React component: you'd call it `NoteList`, not `RenderNoteList`. Rendering is implied.\n\n## When to break the rule\n\nSome actions don't fit a noun, such as sending an email. A path like `/notes/:id/share` is fine. Reach for it last, not first.\n\n" + "Good names also survive change. If storage moves from a file to a database, `/notes` is still correct, and no client has to be updated.\n\n".repeat(6);
 
-let broken = 0;
+let broken = 0, hellos = 0;
 async function answer(messages, model) {
   const text = messages.map((m) => (typeof m.content === "string" ? m.content : m.content.map((c) => c.text).join(""))).join("\n");
   await new Promise((r) => setTimeout(r, Number(process.env.MOCK_DELAY ?? 900)));
   let reply = "Before I answer: what have you tried so far?\n\nA small hint: look at what happens when the same request arrives **twice**.";
   const count = text.match(/exactly (\d+) study days|Rewrite the (\d+) days/);
+  const last = messages.at(-1).content;
+  if (text.includes("<skill name=\"tutoring\">")) {
+    if (/easier|harder/i.test(last)) reply = 'I can lighten the days you haven\'t started.\n\n```change\n{"note": "Make the remaining days easier, with smaller steps"}\n```';
+    else if (/garble/i.test(last)) reply = "Here's a plan.\n\n```plan\n{\"goal\": \n```";
+    else if (/learn|topic|minutes/i.test(last)) reply = `Good choice. You'd build a small **notes API** and finish with something you can deploy.\n\nI've assumed weekdays. Tell me if that's wrong.\n\n\`\`\`plan\n${JSON.stringify({ goal: "Learn back-end basics by building and deploying a notes API", period_days: 14, minutes: Number(last.match(/(\d+) minutes/)?.[1] ?? 60), days: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].slice(0, /every day/.test(last) ? 7 : 5), learned: "Builds interfaces for a living" })}\n\`\`\``;
+    else if (/long/i.test(last)) reply = "One more word. ".repeat(600);
+    else if (/hello/i.test(last)) reply = `Hello! This is reply number ${++hellos}.`;
+    return reply;
+  }
   if (text.includes("single word: ready")) reply = "ready";
   else if (count) reply = JSON.stringify(plan(Number(count[1] ?? count[2])));
   else if (text.includes("Prepare the to-do list")) reply = JSON.stringify(day(text.includes("only has a phone")));

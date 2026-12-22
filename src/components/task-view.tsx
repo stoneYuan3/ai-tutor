@@ -44,7 +44,7 @@ export function TaskView({ task, day, messages }: { task: Task; day: string; mes
     <div className="page split">
       <div className="main-col stack wide" ref={article}>
         <header className="stack">
-          <p className="soft"><Link href="/">{day}</Link></p>
+          <p className="soft"><Link href="/today">{day}</Link></p>
           <h1>{task.title}</h1>
           <div className="row soft small" style={{ justifyContent: "space-between" }}><span>{kindLabel[task.kind]}, about {task.minutes} minutes</span><TextSize /></div>
         </header>
@@ -118,7 +118,7 @@ function Submit({ task }: { task: Task }) {
       {f.source && <p className="soft small">Reviewed: {f.source}</p>}
     </div>}
 
-    {task.done_at && <div className="row"><p>This task is done.</p><button className="link" disabled={busy} onClick={() => mark(false)}>Reopen it</button><Link className="btn" href="/">Back to today</Link></div>}
+    {task.done_at && <div className="row"><p>This task is done.</p><button className="link" disabled={busy} onClick={() => mark(false)}>Reopen it</button><Link className="btn" href="/today">Back to today</Link></div>}
     {!task.done_at && <form className="stack" onSubmit={(e) => { e.preventDefault(); submit(); }}>
       <h2>{f ? "Submit again" : hands ? "Submit your work" : "Check your understanding"}</h2>
       {hands && <><div className="field"><label htmlFor="link">GitHub link</label><p className="soft small" id="link-help">A pull request, commit, branch, file or repository.</p>

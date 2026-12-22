@@ -1,0 +1,9 @@
+import { z } from "zod";
+import { reply } from "@/lib/chat";
+import { route } from "@/lib/errors";
+
+export const maxDuration = 300;
+export const POST = route(async (request) => {
+  const { chatId, message, replace } = z.object({ chatId: z.uuid().optional(), message: z.string().trim().min(1).max(20_000), replace: z.boolean().default(false) }).parse(await request.json());
+  return reply(chatId, message, replace, request.signal);
+});

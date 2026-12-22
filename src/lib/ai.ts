@@ -13,10 +13,13 @@ import { provider, type ProviderId } from "./providers";
 export type Message = { role: "user" | "assistant"; content: string };
 export type Connection = { provider: ProviderId; baseUrl: string; model: string; apiKey?: string };
 
+const fromRow = (row: any): Connection => ({ provider: row.provider, baseUrl: row.base_url, model: row.model, apiKey: row.api_key ? decrypt(row.api_key) : undefined });
+export const savedConnections = async () => (await query(`select * from connections order by updated_at desc`)).map(fromRow);
+
 export async function activeConnection(): Promise<Connection> {
   const [row] = await query(`select c.* from settings s join connections c on c.provider = s.active_provider`);
   if (!row) throw new UserError("Connect an AI model in Settings first.");
-  return { provider: row.provider, baseUrl: row.base_url, model: row.model, apiKey: row.api_key ? decrypt(row.api_key) : undefined };
+  return fromRow(row);
 }
 
 function languageModel(c: Connection): LanguageModel {
@@ -80,18 +83,22 @@ export async function askJson<S extends z.ZodType>(schema: S, system: string, pr
   throw new UserError(`${connection.model} didn't return a usable answer. Try again, or pick a stronger model in Settings.`, 502);
 }
 
-/** Streams plain text to the browser and saves it once it is complete. */
-export async function streamReply(system: string, messages: Message[], save: (text: string) => Promise<unknown>) {
+/** Streams plain text to the browser and saves it once it is complete. With a `disconnected` signal, closing the page or pressing Stop ends the reply early and saves what there is. */
+export async function streamReply(system: string, messages: Message[], save: (text: string) => Promise<unknown>, disconnected?: AbortSignal) {
+  const stop = new AbortController();
+  disconnected?.addEventListener("abort", () => stop.abort());
+  const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(280_000)]);
   const connection = await activeConnection();
   let failure: unknown;
   const parts: AsyncIterable<string> = connection.provider === "chatgpt"
-    ? planReply(connection.model, system, messages, AbortSignal.timeout(280_000))
-    : streamText({ ...options(connection), instructions: system, messages, onError: ({ error }) => { failure = error; } }).textStream;
+    ? planReply(connection.model, system, messages, signal)
+    : streamText({ ...options(connection), abortSignal: signal, instructions: system, messages, onError: ({ error }) => { failure = error; } }).textStream;
   const reader = parts[Symbol.asyncIterator]();
 
   // Wait for the first words, so a rejected key or model still becomes a normal error response.
   let first = await reader.next();
   while (!first.done && !first.value) first = await reader.next();
+  if (stop.signal.aborted) throw new UserError("Stopped.", 499);
   if (first.done) throw failure ?? new UserError("The model sent an empty reply. Try again.", 502);
 
   let text = first.value;
@@ -106,14 +113,16 @@ export async function streamReply(system: string, messages: Message[], save: (te
           text += next.value;
           send(next.value);
         }
-        if (failure) throw failure;
+        if (failure && !stop.signal.aborted) throw failure;
         await save(text);
         if (open) controller.close();
       } catch (error) {
+        if (stop.signal.aborted) return void (await save(text).catch((e) => console.error("[chat] not saved", e)));
         console.error("[ai] stream failed", error);
         if (open) controller.error(error);
       }
     },
+    cancel() { if (disconnected) stop.abort(); },
   });
   return new Response(body, { headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store", "X-Accel-Buffering": "no" } });
 }

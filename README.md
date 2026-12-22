@@ -1,8 +1,8 @@
 # Tutor
 
-A senior engineer that plans your learning, one small milestone a day.
+A chat app for any AI model, with a tutoring skill built in.
 
-You say how long you have and, if you like, what interests you. Tutor drafts a plan, prepares each day's tasks when the day comes, points you to good reading, reviews what you submit, and remembers which skills it has seen in your work.
+Chat about anything. When you want to learn something, say so in your own words. Tutor offers a plan, prepares each day's tasks when the day comes, points you to good reading, reviews what you submit, and remembers which skills it has seen in your work.
 
 ## Run it
 
@@ -13,14 +13,14 @@ npm install
 npm run dev
 ```
 
-Open <http://localhost:3000>, connect an AI model, and create a plan. There is no database to set up: a small Postgres runs inside the app and keeps everything in `./data`. Back up or delete that folder to keep or reset your progress. Run only one copy of the app at a time.
+Open <http://localhost:3000>, connect an AI model, and start chatting. There is no database to set up: a small Postgres runs inside the app and keeps everything in `./data`. Back up or delete that folder to keep or reset your progress. Run only one copy of the app at a time.
 
 ## AI models
 
-Choose any of these in Settings, and switch whenever you want. Your plan and progress stay the same.
+Connect any of these in Settings, then switch between their models from the menu in the message box. Your plan and progress stay the same.
 
 - **ChatGPT plan**: sign in with your ChatGPT account and use your subscription, with no API key. It shares your plan's usage limits. Sign in on the laptop that runs the app. A hosted copy using the same `DATABASE_URL` and `APP_SECRET` can then use that sign-in too.
-- **OpenRouter, Anthropic, OpenAI, Google**: paste an API key. Usage is billed by the provider, separately from any chat subscription.
+- **OpenRouter, Anthropic, OpenAI, Google, DeepSeek**: paste an API key. Usage is billed by the provider, separately from any chat subscription.
 - **Ollama**: free, on your own computer. Small models often struggle to write a whole plan. If answers get cut off, raise Ollama's context length to at least 16k.
 - **Other**: any service with an OpenAI-compatible API.
 
@@ -51,8 +51,13 @@ The reminder time is set in `vercel.json`, in UTC. The default, `0 15 * * *`, is
 
 Notifications also work on your laptop without hosting, as long as the app is running.
 
+## Skills
+
+How the chat teaches is written in plain language in `skills/tutoring/SKILL.md`. Edit it to change how it works, or add your own as `skills/<name>/SKILL.md`. Every skill is sent with each message, so keep them short.
+
 ## How it works
 
+- **Chat** is the home page. It answers like any other assistant until you want to learn something. Then it offers a plan, or a change to the current one. Nothing happens until you press the button.
 - **Plans** are outlines. Each day's tasks are written when you reach that day, so they can respond to your latest feedback.
 - **Missed days** slide forward. Nothing becomes overdue.
 - **Links** suggested by the model are opened by the app first. Missing pages are marked, and if nothing readable is left, the tutor writes a short lesson instead.
@@ -62,6 +67,7 @@ Notifications also work on your laptop without hosting, as long as the app is ru
 | Where | What |
 |---|---|
 | `src/lib/tutor.ts` | Prompts and the learning loop |
+| `src/lib/chat.ts`, `src/lib/proposal.ts` | The home page chat and its plan offers |
 | `src/lib/ai.ts` | Talking to any provider |
 | `src/lib/chatgpt.ts` | Sign in with ChatGPT |
 | `src/lib/db.ts` | Tables, and the switch between built-in and hosted Postgres |

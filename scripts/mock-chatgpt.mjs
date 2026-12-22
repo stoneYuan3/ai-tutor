@@ -64,7 +64,7 @@ export async function chatgpt(request, response, raw, answer) {
     const body = JSON.parse(raw), extra = Object.keys(body).filter((k) => !["model", "instructions", "input", "store", "stream"].includes(k));
     if (body.store !== false || body.stream !== true || extra.length || !Array.isArray(body.input) || body.input.some((m) => m.role === "system")) return json(response, { error: { code: "subscription_sharing_unsupported_capability", message: `Unsupported: ${extra}` } }, 400);
     if (state.mode === "busy-once") { state.mode = "ok"; return json(response, { error: { code: "subscription_sharing_usage_unavailable" } }, 503); }
-    const reply = await answer(body.input, body.model);
+    const reply = await answer([{ role: "system", content: body.instructions }, ...body.input], body.model);
     response.setHeader("Content-Type", "text/event-stream");
     const event = (data) => response.write(`event: ${data.type}\ndata: ${JSON.stringify(data)}\n\n`);
     event({ type: "response.created", response: {} });

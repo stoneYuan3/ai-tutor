@@ -24,6 +24,7 @@ create table if not exists settings (
   github_token text,
   vapid jsonb
 );
+alter table settings add column if not exists instructions text not null default '';
 insert into settings (id) values (1) on conflict do nothing;
 
 create table if not exists connections (
@@ -106,6 +107,22 @@ create table if not exists push_subscriptions (
   data jsonb not null
 );
 
+create table if not exists chats (
+  id uuid primary key,
+  title text not null,
+  updated_at timestamptz not null default now()
+);
+create table if not exists chat_messages (
+  id bigint generated always as identity primary key,
+  chat_id uuid not null references chats(id) on delete cascade,
+  role text not null,
+  content text not null,
+  result jsonb,
+  started_at timestamptz,
+  created_at timestamptz not null default now()
+);
+create index if not exists chat_messages_chat on chat_messages (chat_id, id);
+
 create table if not exists chatgpt (
   id int primary key default 1 check (id = 1),
   host_id text,
@@ -120,7 +137,7 @@ insert into chatgpt (id) values (1) on conflict do nothing;
 
 -- Supabase publishes tables in this schema through its web API. With row level security on and no
 -- policies, that API can read nothing. The app connects as the tables' owner, so it isn't affected.
-${["settings", "connections", "plans", "days", "tasks", "messages", "skills", "push_subscriptions", "chatgpt"].map((t) => `alter table ${t} enable row level security;`).join("\n")}
+${["settings", "connections", "plans", "days", "tasks", "messages", "skills", "push_subscriptions", "chatgpt", "chats", "chat_messages"].map((t) => `alter table ${t} enable row level security;`).join("\n")}
 `;
 
 /** Encrypts every connection to a remote database. */

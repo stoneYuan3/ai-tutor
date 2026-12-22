@@ -15,5 +15,5 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   return <div className="page stack" style={{ gap: "4rem" }}><h1>Settings</h1>
     <ModelSettings saved={saved} active={s.active_provider} hasPlan={plans > 0} chatgpt={chatgpt} />
     <ReminderSettings on={s.reminder_on} time={s.reminder_time} hosted={!!process.env.VERCEL} />
-    <ProfileSettings about={s.about} language={s.language} hasToken={!!s.github_token} /></div>;
+    <ProfileSettings about={s.about} instructions={s.instructions} language={s.language} hasToken={!!s.github_token} /></div>;
 }
