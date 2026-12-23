@@ -25,7 +25,7 @@ export const PlanHead = ({ item: { plan, day, total } }: { item: TodayItem }) =>
 const Bars = ({ items }: { items: TodayItem[] }) => <span className="hours" aria-hidden>{items.filter((i) => i.tasks.length).map((i) => (
   <span key={i.plan.id} className="hour" style={{ flexGrow: i.tasks.reduce((n, t) => n + t.minutes, 0) }}>{i.tasks.map((t) => <span key={t.id} className={t.done_at ? "done" : ""} style={{ flexGrow: t.minutes }} />)}</span>))}</span>;
 
-/** One line under a new chat's message box that leads to the Today page. */
+/** One line above a new chat's message box that leads to the Today page. */
 export function TodayStrip({ items }: { items: TodayItem[] }) {
   const tasks = items.flatMap((i) => i.tasks);
   return <Link className="today-strip" href="/today">

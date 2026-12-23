@@ -102,7 +102,7 @@ export function Chat({ id, messages, model, plans, recent, draft: initial, docum
   const history = recent.length > 0 && <section className="recent-inline stack tight"><h2>Recent chats</h2><ul className="list">{recent.map((c) => <li key={c.id}><Link href={`/c/${c.id}`}>{c.title}</Link></li>)}</ul></section>;
   const problems = <><Problem>{error}</Problem><Problem>{attach.error}</Problem></>;
 
-  if (empty) return <div className="chat empty"><h1>What are we working on?</h1>{problems}{composer}{starters}{connect}{children}{history}</div>;
+  if (empty) return <div className="chat empty"><h1>What are we working on?</h1>{children}{problems}{composer}{starters}{connect}{history}</div>;
 
   return <div className="chat">
     <div className="chat-top"><DeleteChat id={id} /></div>

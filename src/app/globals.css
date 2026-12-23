@@ -117,7 +117,7 @@ input:focus, textarea:focus, select:focus { outline: 2px solid var(--accent); ou
 .composer textarea { display: block; min-height: 2.75rem; max-height: 14rem; border: 0; resize: none; background: none; } .composer textarea:focus { outline: 0; }
 .composer-row { display: flex; align-items: center; justify-content: space-between; gap: .75rem; } .send { width: 2.75rem; padding: 0; }
 .starters { display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem; } .starters .btn { font-weight: 400; min-height: 2.5rem; }
-.today-strip { display: grid; gap: .75rem; padding: 1rem 0; border-block: 1px solid var(--line); text-decoration: none; margin-top: 1rem; } .today-strip .hour { height: .5rem; } .today-strip:hover .task-title { text-decoration: underline; text-underline-offset: 4px; }
+.today-strip { display: grid; gap: .75rem; padding: 1rem 0; border-block: 1px solid var(--line); text-decoration: none; } .today-strip .hour { height: .5rem; } .today-strip:hover .task-title { text-decoration: underline; text-underline-offset: 4px; }
 .recent-inline { display: none; } .recent-inline a { display: block; padding: .75rem 0; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .offer { display: grid; gap: .75rem; padding: 1.25rem; border: 1px solid var(--line); border-radius: .75rem; } .offer.done { background: var(--tint); border-color: transparent; } .offer strong { font-weight: 600; }
 .model { position: relative; min-width: 0; }
