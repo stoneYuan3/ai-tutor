@@ -1,22 +1,24 @@
 import { randomUUID } from "node:crypto";
 import { streamReply, type Message } from "./ai";
-import { FOCUS, getActivePlans, getPlans, getSettings, getTasks, isId, type Day } from "./data";
+import { FOCUS, getActivePlans, getPlans, getSettings, getTasks, isId, setActive, type Day } from "./data";
 import { query, tx } from "./db";
 import { addNote, readContext } from "./documents";
 import { UserError } from "./errors";
-import { dayNames, describeDays, parseReply } from "./proposal";
+import { dayNames, describeDays, parseReply, type Action } from "./proposal";
 import { formatDate, today } from "./schedule";
 import { loadSkills } from "./skills";
-import { changePlan, learner, savePlan, startedDays } from "./tutor";
+import { changePlan, editPlan, learner, savePlan, startedDays } from "./tutor";
 
-export type ChatMessage = { id: string; role: "user" | "assistant"; content: string; attachments: { id: string; name: string }[]; result: { kind: "plan" | "change"; title: string; plan: string } | null };
+export type ChatMessage = { id: string; role: "user" | "assistant"; content: string; attachments: { id: string; name: string }[]; result: { kind: "plan" | "change"; title: string; plan: string } | null; outcomes: Outcome[] };
+/** What came of an action. A delete has only been asked for: the plan goes once they press the button. */
+export type Outcome = { do: Action["do"]; plan?: string; title?: string; on?: boolean; changed?: boolean; error?: string };
 
 export const recentChats = () => query<{ id: string; title: string }>(`select id, title from chats order by updated_at desc limit 12`);
 export async function getChat(id: string) {
   if (!isId(id)) return;
   const [chat] = await query<{ id: string; title: string }>(`select id, title from chats where id = $1`, [id]);
   if (!chat) return;
-  return { ...chat, messages: await query<ChatMessage>(`select id::text, role, content, attachments, result from chat_messages where chat_id = $1 order by chat_messages.id`, [id]) };
+  return { ...chat, messages: await query<ChatMessage>(`select id::text, role, content, attachments, result, outcomes from chat_messages where chat_id = $1 order by chat_messages.id`, [id]) };
 }
 
 /** Every plan with its days, so the tutor can talk about them and propose changes. */
@@ -61,36 +63,102 @@ ${await readContext({ chat, extra })}`;
  * Answers a message, starting a new chat when there is no id. The exchange is saved once the reply ends or is stopped.
  * With `replace`, it takes the place of the last exchange: that's how trying again and editing work.
  */
-export async function reply(chatId: string | undefined, message: string, replace: boolean, documents: string[], disconnected: AbortSignal) {
+export async function reply(chatId: string | undefined, message: string, replace: boolean, documents: string[], disconnected: AbortSignal, timezone?: string) {
   const chat = chatId ? await getChat(chatId) : undefined;
   if (chatId && !chat) throw new UserError("That chat no longer exists.", 404);
   const id = chat?.id ?? randomUUID();
   const replaced = replace ? (chat?.messages.slice(-2) ?? []) : [];
-  if (replaced.some((m) => m.result)) throw new UserError("That message already led to a plan, so it can't be replaced. Send a new one instead.");
+  if (replaced.some((m) => m.result || m.outcomes.length)) throw new UserError("That message already changed your plans, so it can't be replaced. Send a new one instead.");
   const added = documents.length ? await query<{ id: string; name: string }>(`select id, name from documents where id::text in (select jsonb_array_elements_text($1::jsonb))`, [JSON.stringify(documents)]) : [];
   const attachments = [...(replaced[0]?.attachments ?? []), ...added];
   const withNames = (text: string, files: { name: string }[]) => (files.length ? `[Attached: ${files.map((f) => f.name).join(", ")}]\n${text}` : text);
+  const existing = new Set((await getPlans()).map((p) => p.id));
   const history: Message[] = (chat?.messages ?? []).slice(0, replaced.length ? -replaced.length : undefined).slice(-30).map((m) => ({
-    role: m.role, content: m.result ? `${m.content}\n\n(They approved this. ${m.result.kind === "plan" ? "Plan saved, switched off until they turn it on" : "Plan changed"}: ${m.result.title})` : withNames(m.content, m.attachments),
+    role: m.role, content: [withNames(m.content, m.attachments), ...(m.result ? [`(${m.result.kind === "plan" ? "This plan was saved" : "This change was saved"}: ${m.result.title})`] : []), ...m.outcomes.map((o) => describeOutcome(o, existing))].join("\n\n"),
   }));
   while (history[0]?.role === "assistant") history.shift();
-  const response = await streamReply(await instructions(id, added.map((d) => d.id)), [...history, { role: "user", content: withNames(message, attachments) }], (text) => tx(async (q) => {
+  const response = await streamReply(await instructions(id, added.map((d) => d.id)), [...history, { role: "user", content: withNames(message, attachments) }], async (text, complete) => {
+    await tx(async (q) => {
     const title = message.replace(/\s+/g, " ").slice(0, 80);
     await q(`insert into chats (id, title) values ($1, $2) on conflict (id) do update set updated_at = now()`, [id, title]);
     for (const old of replaced) await q(`delete from chat_messages where id = $1::bigint`, [old.id]);
     await q(`insert into chat_messages (chat_id, role, content, attachments) values ($1, 'user', $2, $3::jsonb)`, [id, message, JSON.stringify(attachments)]);
     for (const d of added) await q(`update documents set chat_id = $2 where id = $1`, [d.id, id]);
     await q(`insert into chat_messages (chat_id, role, content) values ($1, 'assistant', $2)`, [id, text]);
-  }), disconnected);
+    });
+    // A reply that was cut short does nothing, since they may have stopped it on purpose.
+    if (complete) await carryOut(id, timezone).catch((error) => console.error("[chat] actions failed", error));
+  }, disconnected);
   response.headers.set("X-Chat-Id", id);
   return response;
 }
 
-/** Saves what the latest message in a chat proposed, exactly as it was shown. */
-export async function approve(chatId: string) {
+function describeOutcome(o: Outcome, existing: Set<string>) {
+  const name = o.title ? `"${o.title}"` : "the plan";
+  if (o.error) return `(Not done, ${o.do} ${name}: ${o.error})`;
+  if (o.do === "delete") return existing.has(o.plan!) ? `(Waiting for them to press Delete for ${name}. It still exists.)` : `(${name} was deleted.)`;
+  return `(Done: ${{ save: `saved ${o.changed ? "the change to " : ""}${name}${o.on ? " and switched it on" : ""}`, on: `switched ${name} on`, off: `switched ${name} off`, edit: `updated ${name}` }[o.do]})`;
+}
+
+/** Finds a plan by the start of its id, or by its exact title. */
+async function findPlan(name: string) {
+  const plans = await getPlans(), wanted = name.toLowerCase();
+  const matches = [plans.filter((p) => wanted.length >= 6 && p.id.startsWith(wanted)), plans.filter((p) => p.title.toLowerCase() === wanted)].find((m) => m.length);
+  if (matches?.length !== 1) throw new UserError("I couldn't tell which plan this is about. Name the plan and ask again.");
+  return matches[0];
+}
+
+/** Does what the newest reply says it's doing, one step at a time, and records how each went. */
+async function carryOut(chatId: string, timezone?: string) {
   const message = (await getChat(chatId))?.messages.at(-1);
-  const proposal = message?.role === "assistant" ? parseReply(message.content).proposal : undefined;
-  if (!message || !proposal || proposal.kind === "unreadable" || message.result) throw new UserError("That overview is out of date. Ask for a new one.");
+  const { actions } = message?.role === "assistant" ? parseReply(message.content) : {};
+  if (!message || !actions || actions === "unreadable") return;
+  const zone = timezone ?? (await getSettings()).timezone;
+  const outcomes: Outcome[] = [];
+  for (const action of actions) {
+    const outcome: Outcome = { do: action.do, title: "title" in action ? action.title : undefined };
+    outcomes.push(outcome);
+    try {
+      if (action.do === "save") {
+        Object.assign(outcome, await approve(chatId, undefined, action.title));
+        if (action.on) { await switchOn(outcome.plan!, zone); outcome.on = true; }
+        continue;
+      }
+      const plan = await findPlan(action.plan);
+      Object.assign(outcome, { plan: plan.id, title: plan.title });
+      if (action.do === "on") await switchOn(plan.id, zone);
+      else if (action.do === "off") await setActive(plan.id, false, zone);
+      else if (action.do === "edit") { await editPlan(plan.id, action); outcome.title = action.title ?? plan.title; }
+    } catch (error) {
+      if (!(error instanceof UserError)) console.error("[chat] action failed", error);
+      outcome.error = error instanceof UserError ? error.message : "Something went wrong. Try again.";
+    }
+  }
+  await query(`update chat_messages set outcomes = $2::jsonb where id = $1::bigint`, [message.id, JSON.stringify(outcomes)]);
+}
+
+async function switchOn(id: string, timezone: string) {
+  if ((await getPlans()).find((p) => p.id === id)?.status === "completed") throw new UserError("This plan is finished. Ask for more days to continue it.");
+  await setActive(id, true, timezone);
+}
+
+/**
+ * Saves what an overview proposed, exactly as it was shown: the one in `messageId`, or else the one called `title`, or the newest.
+ * An earlier version of a plan can still be saved, but only the newest change can, because changes build on the plan as it was.
+ */
+export async function approve(chatId: string, messageId?: string, title?: string) {
+  const overviews = ((await getChat(chatId))?.messages ?? []).flatMap((m) => {
+    const proposal = m.role === "assistant" ? parseReply(m.content).proposal : undefined;
+    return proposal && proposal.kind !== "unreadable" ? [{ message: m, proposal }] : [];
+  });
+  const newest = overviews.at(-1);
+  const waiting = overviews.filter((o) => !o.message.result);
+  const named = title && waiting.findLast((o) => o.proposal.title?.toLowerCase() === title.toLowerCase());
+  if (title && !named && waiting.length > 1) throw new UserError("I couldn't tell which overview to save. Say its full name.");
+  const { message, proposal } = (messageId ? overviews.find((o) => o.message.id === messageId) : named || newest) ?? {};
+  if (!message || !proposal) throw new UserError("There's no overview to save. Ask for one first.");
+  if (message.result) throw new UserError(`"${message.result.title}" is already saved.`);
+  if (proposal.kind === "change" && message !== newest?.message) throw new UserError("There's a newer version of this change. Use that one, or ask for an update.");
   // Claimed first, so a double click can't save it twice.
   const [claimed] = await query(`update chat_messages set started_at = now() where id = $1::bigint and result is null and (started_at is null or started_at < now() - interval '1 minute') returning id`, [message.id]);
   if (!claimed) throw new UserError("This is already being saved.", 409);
@@ -101,13 +169,14 @@ export async function approve(chatId: string) {
       await query(`update settings set minutes_per_day = $1, weekdays = $2::jsonb`, [proposal.minutes, JSON.stringify(proposal.weekdays)]);
       if (proposal.learned) await addNote(proposal.learned);
     } else {
-      const matches = (await getPlans()).filter((p) => p.id.startsWith(proposal.plan.toLowerCase()));
-      if (matches.length !== 1) throw new UserError("I couldn't tell which plan this changes. Ask for the change again and name the plan.");
-      id = matches[0].id;
+      id = (await findPlan(proposal.plan)).id;
+      const [worked] = await query(`select 1 from tasks t join days d on d.id = t.day_id where d.plan_id = $1 and t.done_at > (select created_at from chat_messages where id = $2::bigint) limit 1`, [id, message.id]);
+      if (worked) throw new UserError("You've finished work in this plan since this was suggested. Ask for an updated version.");
       await changePlan(id, proposal, chatId);
     }
     const [plan] = await query<{ title: string }>(`select title from plans where id = $1`, [id]);
     await query(`update chat_messages set result = $2::jsonb where id = $1::bigint`, [message.id, JSON.stringify({ kind: proposal.kind, title: plan.title, plan: id })]);
+    return { plan: id, title: plan.title, changed: proposal.kind === "change" };
   } catch (error) {
     await query(`update chat_messages set started_at = null where id = $1::bigint`, [message.id]).catch(() => {});
     throw error;

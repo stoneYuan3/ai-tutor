@@ -2,9 +2,9 @@ import { z } from "zod";
 import { getPlan, setActive } from "@/lib/data";
 import { query } from "@/lib/db";
 import { route, UserError } from "@/lib/errors";
+import { timezone } from "@/lib/timezone";
 
 type Context = { params: Promise<{ id: string }> };
-const timezone = z.string().refine((tz) => { try { new Intl.DateTimeFormat("en", { timeZone: tz }); return true; } catch { return false; } });
 async function find({ params }: Context) {
   const plan = await getPlan((await params).id);
   if (!plan) throw new UserError("That plan no longer exists.", 404);

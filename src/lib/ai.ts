@@ -85,7 +85,7 @@ export async function askJson<S extends z.ZodType>(schema: S, system: string, pr
 }
 
 /** Streams plain text to the browser and saves it once it is complete. With a `disconnected` signal, closing the page or pressing Stop ends the reply early and saves what there is. */
-export async function streamReply(system: string, messages: Message[], save: (text: string) => Promise<unknown>, disconnected?: AbortSignal) {
+export async function streamReply(system: string, messages: Message[], save: (text: string, complete: boolean) => Promise<unknown>, disconnected?: AbortSignal) {
   const stop = new AbortController();
   disconnected?.addEventListener("abort", () => stop.abort());
   const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(280_000)]);
@@ -115,10 +115,10 @@ export async function streamReply(system: string, messages: Message[], save: (te
           send(next.value);
         }
         if (failure && !stop.signal.aborted) throw failure;
-        await save(text);
+        await save(text, !signal.aborted);
         if (open) controller.close();
       } catch (error) {
-        if (stop.signal.aborted) return void (await save(text).catch((e) => console.error("[chat] not saved", e)));
+        if (stop.signal.aborted) return void (await save(text, false).catch((e) => console.error("[chat] not saved", e)));
         console.error("[ai] stream failed", error);
         if (open) controller.error(error);
       }

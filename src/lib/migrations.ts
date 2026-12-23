@@ -216,5 +216,8 @@ alter table settings drop column about;
 
 const names = `alter table settings add column name text not null default '';`;
 
-export const MIGRATIONS = [baseline, accountsAndPlans, aboutAsContext, names];
+// What the tutor did to their plans in a message, and how it went.
+const outcomes = `alter table chat_messages add column outcomes jsonb not null default '[]';`;
+
+export const MIGRATIONS = [baseline, accountsAndPlans, aboutAsContext, names, outcomes];
 export { LOCAL_USER };

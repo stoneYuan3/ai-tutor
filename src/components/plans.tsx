@@ -5,7 +5,7 @@ import { Problem, Waiting } from "./bits";
 import { send, useAction } from "./client";
 import { ACCEPT, readFile } from "./read-file";
 
-const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+export const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 /** Turns a plan on or off. */
 export function PlanSwitch({ id, title, active, note }: { id: string; title: string; active: boolean; note?: string }) {

@@ -11,7 +11,17 @@ export type PlanProposal = { kind: "plan"; title: string; summary: string; why: 
 export type ChangeProposal = { kind: "change"; plan: string; summary?: string; title?: string; focus?: Focus; minutes?: number; weekdays?: number[]; milestones: Milestone[] };
 export type Proposal = PlanProposal | ChangeProposal | { kind: "unreadable" };
 
+/**
+ * Something the tutor does itself because they told it to, sent in an "action" block. "save" approves the newest
+ * overview in the chat, or the one with that title. Deleting only shows a button, since it can't be undone.
+ */
+export type Action =
+  | { do: "save"; title?: string; on: boolean }
+  | { do: "on" | "off" | "delete"; plan: string }
+  | { do: "edit"; plan: string; title?: string; summary?: string; focus?: Focus; minutes?: number; weekdays?: number[] };
+
 export const MAX_DAYS = 60;
+const MAX_ACTIONS = 12;
 const NAMES = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 const number = (value: unknown, min: number, max: number) => {
   const n = Math.round(Number(value));
@@ -24,28 +34,58 @@ export function readWeekdays(value: unknown) {
   return days.length ? [...new Set(days)].sort() : undefined;
 }
 
-/** Splits a reply into the words to show and what it proposes. Works on half-finished replies too. */
-export function parseReply(reply: string): { text: string; proposal?: Proposal } {
-  const visible = reply.replace(/<think>[\s\S]*?(<\/think>|$)/g, "");
-  const block = visible.match(/```(plan|change)[ \t]*\r?\n([\s\S]*?)(?:\n[ \t]*```|$)/);
-  // While a reply streams in, hold back an opening fence until it's clear what it is.
-  if (!block) {
-    const opening = visible.match(/(^|\n)`{1,3}(p|pl|pla|plan|c|ch|cha|chan|chang|change)?\s*$/);
-    const insideCode = opening && (visible.slice(0, opening.index).match(/```/g)?.length ?? 0) % 2 === 1;
-    return { text: (opening && !insideCode ? visible.slice(0, opening.index) : visible).trim() };
-  }
-  const text = (visible.slice(0, block.index) + visible.slice(block.index! + block[0].length)).trim();
+function readAction(data: any): Action | undefined {
+  const plan = string(data?.plan, 90), title = string(data?.title, 90) || undefined;
+  const kind = string(data?.do, 20).toLowerCase();
+  if (kind === "save") return { do: kind, title, on: data.on === true };
+  if (!plan) return;
+  if (kind === "on" || kind === "off" || kind === "delete") return { do: kind, plan };
+  if (kind !== "edit") return;
+  const edit = { title, summary: string(data.summary, 600) || undefined, focus: readFocus(data.focus), minutes: number(data.minutes, 10, 480), weekdays: readWeekdays(data.days) };
+  return Object.values(edit).some(Boolean) ? { do: kind, plan, ...edit } : undefined;
+}
+
+/** Reads one action, a list of them, or one on each line. Nothing is done unless all of it makes sense. */
+function readActions(body: string): Action[] | undefined {
   let data: any;
-  try { data = JSON.parse(block[2].slice(block[2].indexOf("{"), block[2].lastIndexOf("}") + 1)); } catch { return { text, proposal: { kind: "unreadable" } }; }
+  try { data = JSON.parse(body); } catch {
+    try { data = body.split("\n").filter((line) => line.trim()).map((line) => JSON.parse(line)); } catch { return; }
+  }
+  const actions = (Array.isArray(data) ? data : [data]).map(readAction);
+  return actions.length && actions.length <= MAX_ACTIONS && actions.every((a) => a) ? (actions as Action[]) : undefined;
+}
+
+const BLOCK = /```(plan|change|action)[ \t]*\r?\n([\s\S]*?)(?:\n[ \t]*```|$)/g;
+
+/** Splits a reply into the words to show, what it proposes and what it does. Works on half-finished replies too. */
+export function parseReply(reply: string): { text: string; proposal?: Proposal; actions?: Action[] | "unreadable" } {
+  const visible = reply.replace(/<think>[\s\S]*?(<\/think>|$)/g, "");
+  const blocks = [...visible.matchAll(BLOCK)];
+  const rest = visible.replace(BLOCK, "");
+  // While a reply streams in, hold back an opening fence until it's clear what it is.
+  const opening = rest.match(/(^|\n)`{1,3}(p|pl|pla|plan|c|ch|cha|chan|chang|change|a|ac|act|acti|actio|action)?\s*$/);
+  const insideCode = opening && (rest.slice(0, opening.index).match(/```/g)?.length ?? 0) % 2 === 1;
+  const text = (opening && !insideCode ? rest.slice(0, opening.index) : rest).trim();
+  const overview = blocks.find((b) => b[1] !== "action");
+  const doing = blocks.filter((b) => b[1] === "action").map((b) => readActions(b[2]));
+  return {
+    text, ...(overview ? { proposal: readProposal(overview[1], overview[2]) } : {}),
+    ...(doing.length ? { actions: doing.every((d) => d) ? doing.flatMap((d) => d!) : "unreadable" as const } : {}),
+  };
+}
+
+function readProposal(kind: string, body: string): Proposal {
+  let data: any;
+  try { data = JSON.parse(body.slice(body.indexOf("{"), body.lastIndexOf("}") + 1)); } catch { return { kind: "unreadable" }; }
   const milestones: Milestone[] = (Array.isArray(data.milestones) ? data.milestones : []).slice(0, MAX_DAYS)
     .map((m: any) => ({ title: string(m?.title, 90), objective: string(m?.objective, 400) })).filter((m: Milestone) => m.title);
   const shared = { title: string(data.title, 90), summary: string(data.summary, 600), focus: readFocus(data.focus), minutes: number(data.minutes, 10, 480), weekdays: readWeekdays(data.days), milestones };
-  if (!milestones.length || (block[1] === "plan" ? !shared.title : !string(data.plan, 36))) return { text, proposal: { kind: "unreadable" } };
-  if (block[1] === "change") return { text, proposal: { kind: "change", plan: string(data.plan, 36), ...shared, title: shared.title || undefined, summary: shared.summary || undefined } };
-  return { text, proposal: {
+  if (!milestones.length || (kind === "plan" ? !shared.title : !string(data.plan, 36))) return { kind: "unreadable" };
+  if (kind === "change") return { kind, plan: string(data.plan, 36), ...shared, title: shared.title || undefined, summary: shared.summary || undefined };
+  return {
     kind: "plan", ...shared, focus: shared.focus ?? "balanced", minutes: shared.minutes ?? 60, weekdays: shared.weekdays ?? [1, 2, 3, 4, 5],
     why: string(data.why, 600), goal: string(data.goal, 2000), learned: string(data.learned, 1500),
-  } };
+  };
 }
 
 export const dayNames = (weekdays: number[]) => [...weekdays].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map((d) => NAMES[d][0].toUpperCase() + NAMES[d].slice(1));

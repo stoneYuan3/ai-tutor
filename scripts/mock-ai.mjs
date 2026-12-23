@@ -30,6 +30,12 @@ async function answer(messages, model) {
   const last = messages.at(-1).content;
   if (text.includes("<skill name=\"tutoring\">")) {
     const ids = [...text.matchAll(/PLAN id (\w+): (.+?) \(/g)], minutes = Number(last.match(/(\d+) minutes/)?.[1] ?? 60);
+    const named = (ids.find((m) => last.includes(m[2])) ?? ids[0])?.[1];
+    if (/^add it/i.test(last)) return `Adding it now.${block("action", { do: "save", on: /start/.test(last) })}`;
+    if (/^switch (on|off)/i.test(last)) return `Switching it.${block("action", { do: last.split(" ")[1].toLowerCase(), plan: named })}`;
+    if (/^rename/i.test(last)) return `Renaming it and shortening the days.${block("action", [{ do: "edit", plan: named, title: last.split(" to ")[1], minutes: 25, days: ["Sat", "Sun"] }, { do: "off", plan: "nosuchplan" }])}`;
+    if (/^delete/i.test(last)) return `Press the button below to delete it.${block("action", { do: "delete", plan: named })}`;
+    if (/^just add/i.test(last)) return `Here it is, already in your list.${block("plan", { title: "Read about queues", minutes: 30, days: ["Mon"], milestones: milestones(2) })}${block("action", { do: "save" })}`;
     if (/easier|harder/i.test(last)) { const id = (ids.find((m) => last.includes(m[2])) ?? ids[0])[1]; reply = `I'd slow it down and stop at three more days. Does that look right?${block("change", { plan: id, minutes: 45, milestones: milestones(3).map((m) => ({ ...m, title: `Gently: ${m.title}` })) })}`; }
     else if (/garble/i.test(last)) reply = "Here's a plan.\n\n```plan\n{\"goal\": \n```";
     else if (/didn't come through|learn|topic|minutes|turn this/i.test(last)) {

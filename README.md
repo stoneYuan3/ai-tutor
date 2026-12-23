@@ -18,7 +18,8 @@ Open <http://localhost:3000>, connect an AI model, and start chatting. There is 
 ## Plans
 
 - **Several at once.** Each plan has its own time, study days and focus: mostly practical, balanced or mostly learning. New plans start switched off. Switching one on schedules its remaining days from today; switching it off keeps your progress.
-- **Overview first.** The tutor lists every day before anything is saved. Reply to change it, or approve it. Changes to a plan work the same way, and days you've started are never rewritten.
+- **Overview first.** The tutor lists every day before anything is saved. Reply to change it, press Approve, or just say "add it". Changes to a plan work the same way, and days you've started are never rewritten.
+- **Managed in chat.** Tell the tutor to add a plan, switch it on or off, rename it or change its time, days or content, and it does it. Each message shows what was really done. Deleting takes one click from you, because it can't be undone.
 - **Export and import.** A plan downloads as one Markdown file that people and other AI agents can read and continue. Files from Tutor load straight back in. A plan from anywhere else (Markdown, text or PDF) goes to the tutor, who turns it into an overview for you to approve.
 
 ## Context
@@ -71,7 +72,7 @@ How the chat teaches is written in plain language in `skills/tutoring/SKILL.md`.
 
 ## How it works
 
-- **Chat** is the home page. It answers like any other assistant until you want to learn something. Then it proposes a plan, or a change to one you have. Nothing is saved until you approve.
+- **Chat** is the home page. It answers like any other assistant until you want to learn something. Then it proposes a plan, or a change to one you have. Nothing is saved until you approve or tell it to.
 - **Plans** are outlines. Each day's tasks are written when you reach that day, so they can respond to your latest feedback.
 - **Missed days** slide forward. Nothing becomes overdue.
 - **Links** suggested by the model are opened by the app first. Missing pages are marked, and if nothing readable is left, the tutor writes a short lesson instead.

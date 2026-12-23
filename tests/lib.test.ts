@@ -76,3 +76,15 @@ test("overviews are read from chat replies", () => {
   for (let i = 0; i <= block.length; i++) assert.equal(parseReply(`Hi\n\n${block.slice(0, i)}`).text, "Hi", String(i));
   assert.equal(parseReply("```ts\nconst plan = 1\n```").text, "```ts\nconst plan = 1\n```");
 });
+
+test("reads what the tutor does itself, and nothing half-finished", () => {
+  const action = (body: string) => parseReply(`Done.\n\n\`\`\`action\n${body}\n\`\`\``);
+  assert.deepEqual(action('{"do":"save","on":true}'), { text: "Done.", actions: [{ do: "save", title: undefined, on: true }] });
+  assert.deepEqual(action('[{"do":"off","plan":"1a2b3c4d"},{"do":"Delete","plan":"1a2b3c4d"}]').actions, [{ do: "off", plan: "1a2b3c4d" }, { do: "delete", plan: "1a2b3c4d" }]);
+  assert.equal((action('{"do":"on","plan":"1a2b3c4d"}\n{"do":"save"}').actions as unknown[]).length, 2);
+  for (const bad of ['{"do":"save"', '{"do":"wipe","plan":"x"}', '{"do":"on"}', '{"do":"edit","plan":"x"}', "[]", '[{"do":"save"},{"do":"on"}]']) assert.equal(action(bad).actions, "unreadable", bad);
+  const both = 'Here.\n\n```plan\n{"title":"T","milestones":[{"title":"A"}]}\n```\n\n```action\n{"do":"save"}\n```';
+  const read = parseReply(both);
+  assert.equal(read.text, "Here."); assert.equal(read.proposal?.kind, "plan"); assert.equal(read.actions?.length, 1);
+  for (let i = 5; i <= both.length; i++) assert.equal(parseReply(both.slice(0, i)).text, "Here.", String(i));
+});

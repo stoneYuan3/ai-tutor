@@ -69,6 +69,13 @@ export async function changePlan(id: string, p: ChangeProposal, chat: string) {
   await schedulePlan(id);
 }
 
+/** Changes a plan's name, time, days or focus and leaves its content alone. */
+export async function editPlan(id: string, p: { title?: string; summary?: string; focus?: Focus; minutes?: number; weekdays?: number[] }) {
+  await query(`update plans set title = coalesce($2, title), summary = coalesce($3, summary), focus = coalesce($4, focus), minutes_per_day = coalesce($5, minutes_per_day), weekdays = coalesce($6::jsonb, weekdays) where id = $1`,
+    [id, p.title ?? null, p.summary ?? null, p.focus ?? null, p.minutes ?? null, p.weekdays ? JSON.stringify(p.weekdays) : null]);
+  if (p.weekdays) await schedulePlan(id);
+}
+
 /** Loads a plan file, with its progress if it has any. Links are checked again, since the file may be old. */
 export async function loadPlanFile(file: PlanFile) {
   const links = [...new Set(file.days.flatMap((d) => d.tasks.flatMap((t) => t.resources.map((r) => r.url))))].slice(0, 60);
