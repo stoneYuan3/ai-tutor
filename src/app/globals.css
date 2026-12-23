@@ -165,13 +165,16 @@ summary { cursor: pointer; color: var(--soft); } details[open] summary { margin-
 .talk { flex: 1; overflow-y: auto; padding: .5rem 1.25rem 1.25rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; align-content: start; }
 .talk .you { font-size: .9375rem; }
 .ask form { padding: .75rem 1.25rem 1.25rem; display: grid; gap: .625rem; } .ask textarea { min-height: 2.75rem; max-height: 12rem; }
-.ask-open, .ask-close { display: none; }
+.ask-open { display: none; position: fixed; right: 1.25rem; bottom: 1.25rem; z-index: 10; box-shadow: 0 2px 12px rgb(0 0 0 / .18); } .ask-close { margin-right: -.5rem; }
+@media (min-width: 68.01rem) { /* beside the task, until it's closed */
+  [data-tutor="closed"] .page.split { grid-template-columns: minmax(0, 1fr); } [data-tutor="closed"] .ask { display: none; } [data-tutor="closed"] .ask-open { display: inline-flex; }
+}
 .quote-btn { position: absolute; z-index: 5; transform: translate(-50%, .5rem); background: var(--ink); color: var(--bg); border: 0; border-radius: .5rem; min-height: 2.5rem; padding: 0 .875rem; font-weight: 550; cursor: pointer; }
 
 @media (max-width: 68rem) {
   .page.split { display: block; }
   .ask { display: none; position: fixed; inset: 0; z-index: 20; height: 100dvh; border: 0; } .ask.open { display: flex; }
-  .ask-open { display: inline-flex; position: fixed; right: 1.25rem; bottom: 1.25rem; z-index: 10; box-shadow: 0 2px 12px rgb(0 0 0 / .18); } .ask-close { display: inline-flex; }
+  .ask-open { display: inline-flex; }
 }
 @media (max-width: 46rem) {
   h1 { font-size: 1.5rem; }

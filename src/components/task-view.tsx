@@ -12,6 +12,9 @@ export function TaskView({ task, day, messages }: { task: Task; day: string; mes
   const [asking, setAsking] = useState(false);
   const [draft, setDraft] = useState("");
   const [pick, setPick] = useState<{ text: string; x: number; y: number }>();
+  const opener = useRef<HTMLButtonElement>(null);
+  const openTutor = () => { showTutor(true); setAsking(true); };
+  const closeTutor = () => { if (matchMedia("(min-width: 68.01rem)").matches) showTutor(false); setAsking(false); requestAnimationFrame(() => opener.current?.focus({ preventScroll: true })); };
   const article = useRef<HTMLDivElement>(null);
 
   // Come back to where you stopped reading, on any device.
@@ -61,12 +64,18 @@ export function TaskView({ task, day, messages }: { task: Task; day: string; mes
         <Submit task={task} />
       </div>
       {pick && <button className="quote-btn" style={{ left: pick.x, top: pick.y }} onPointerDown={(e) => e.preventDefault()} onClick={() => {
-        setDraft(`> ${pick.text.replace(/\n+/g, "\n> ")}\n\n`); setAsking(true); setPick(undefined); getSelection()?.removeAllRanges();
+        setDraft(`> ${pick.text.replace(/\n+/g, "\n> ")}\n\n`); openTutor(); setPick(undefined); getSelection()?.removeAllRanges();
       }}>Ask about this</button>}
-      <button className="btn primary ask-open" onClick={() => setAsking(true)}>Ask your tutor</button>
-      <Ask id={task.id} initial={messages} open={asking} close={() => setAsking(false)} draft={draft} setDraft={setDraft} />
+      <button className="btn primary ask-open" ref={opener} onClick={openTutor}>Ask your tutor</button>
+      <Ask id={task.id} initial={messages} open={asking} close={closeTutor} draft={draft} setDraft={setDraft} />
     </div>
   );
+}
+
+/** On a wide screen the tutor sits beside the task. Closing it there is remembered on this device. */
+function showTutor(show: boolean) {
+  if (show) delete document.documentElement.dataset.tutor; else document.documentElement.dataset.tutor = "closed";
+  try { if (show) localStorage.removeItem("tutor"); else localStorage.tutor = "closed"; } catch {}
 }
 
 function TextSize() {
@@ -150,7 +159,7 @@ function Ask({ id, initial, open, close, draft, setDraft }: { id: string; initia
     if (!ok) { setMessages(before); setDraft(question); }
   };
   return <aside className={`ask${open ? " open" : ""}`} aria-label="Ask your tutor">
-    <header><h2>Ask your tutor</h2><button className="link ask-close" onClick={close} aria-label="Close"><Icon name="close" /></button></header>
+    <header><h2>Ask your tutor</h2><button type="button" className="icon-btn ask-close" onClick={close} title="Close" aria-label="Close"><Icon name="close" /></button></header>
     <div className="talk" ref={end} aria-live="polite">
       {!messages.length && <p className="soft">Stuck, or curious? You'll get a hint first. Select any text on the page to ask about it.</p>}
       {messages.map((m, i) => (m.role === "user" ? <p className="you" key={i}>{m.content}</p> : <Prose compact key={i}>{m.content}</Prose>))}
