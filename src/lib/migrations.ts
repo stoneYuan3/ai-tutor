@@ -206,5 +206,13 @@ alter table chat_messages add column attachments jsonb not null default '[]';
 ${[...OWNED, "documents", "plan_documents"].map(protect).join("\n")}
 `;
 
-export const MIGRATIONS = [baseline, accountsAndPlans];
+// "About you" used to be one text field. It becomes an ordinary item that can be opened, edited and removed.
+const aboutAsContext = `
+alter table documents add column notes boolean not null default false;
+create unique index documents_notes on documents (user_id) where notes;
+insert into documents (user_id, name, content, everywhere) select user_id, 'About me', about, true from settings where btrim(about) <> '';
+alter table settings drop column about;
+`;
+
+export const MIGRATIONS = [baseline, accountsAndPlans, aboutAsContext];
 export { LOCAL_USER };

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { streamReply, type Message } from "./ai";
 import { FOCUS, getActivePlans, getPlans, getSettings, getTasks, isId, type Day } from "./data";
 import { query, tx } from "./db";
-import { readContext } from "./documents";
+import { addNote, readContext } from "./documents";
 import { UserError } from "./errors";
 import { dayNames, describeDays, parseReply } from "./proposal";
 import { formatDate, today } from "./schedule";
@@ -99,8 +99,7 @@ export async function approve(chatId: string) {
     if (proposal.kind === "plan") {
       id = await savePlan(proposal, chatId);
       await query(`update settings set minutes_per_day = $1, weekdays = $2::jsonb`, [proposal.minutes, JSON.stringify(proposal.weekdays)]);
-      const { about } = await getSettings();
-      if (proposal.learned && !about.includes(proposal.learned)) await query(`update settings set about = $1`, [`${about}\n${proposal.learned}`.trim().slice(0, 6000)]);
+      if (proposal.learned) await addNote(proposal.learned);
     } else {
       const matches = (await getPlans()).filter((p) => p.id.startsWith(proposal.plan.toLowerCase()));
       if (matches.length !== 1) throw new UserError("I couldn't tell which plan this changes. Ask for the change again and name the plan.");

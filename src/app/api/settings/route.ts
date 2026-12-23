@@ -5,7 +5,7 @@ import { route } from "@/lib/errors";
 import { rearm } from "@/lib/reminders";
 
 const body = z.object({
-  about: z.string().trim().max(6000), instructions: z.string().trim().max(6000), language: z.string().trim().max(60), timezone: z.string().max(80),
+  instructions: z.string().trim().max(6000), language: z.string().trim().max(60), timezone: z.string().max(80),
   reminder_time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), reminder_on: z.boolean(), active_provider: z.string(), github_token: z.string().trim().max(400),
 }).partial();
 

@@ -145,7 +145,7 @@ function Overview({ chatId, proposal, result, current, plans, retry }: { chatId:
       {proposal.summary && <p>{proposal.summary}</p>}{isPlan && proposal.why && <p className="soft">{proposal.why}</p>}
       <p className="soft small">{[`${proposal.milestones.length} study ${proposal.milestones.length === 1 ? "day" : "days"}`, facts].filter(Boolean).join(". ")}</p></div>
     {current && !result ? days : <details><summary>See the days</summary>{days}</details>}
-    {isPlan && proposal.learned && !result && <p className="soft small">Also adds to your profile: {proposal.learned}</p>}
+    {isPlan && proposal.learned && !result && <p className="soft small">Also adds to what your tutor knows about you: {proposal.learned}</p>}
     {result && <div className="stack"><p>{isPlan ? "Approved and saved." : "Approved. Your plan is updated."}{isPlan && target && !target.active ? " It's off until you switch it on." : ""}</p>
       {target ? <div className="row"><PlanSwitch id={target.id} title={target.title} active={target.active} /><Link className="btn" href={`/plans/${target.id}`}>See the plan</Link>{target.active && <Link className="btn" href="/today">Go to today's tasks</Link>}</div>
         : <p className="soft small">This plan has since been deleted.</p>}</div>}

@@ -79,15 +79,14 @@ function Connection({ id, saved, active, hasPlan }: { id: ProviderId; saved?: Sa
   </form>;
 }
 
-export function ProfileSettings({ about, instructions, language, hasToken }: { about: string; instructions: string; language: string; hasToken: boolean }) {
-  const [form, set] = useState({ about, instructions, language });
+export function ProfileSettings({ instructions, language, hasToken }: { instructions: string; language: string; hasToken: boolean }) {
+  const [form, set] = useState({ instructions, language });
   const [token, setToken] = useState("");
   const [done, setDone] = useState("");
   const a = useAction(), b = useAction();
   return <>
     <form className="stack" onSubmit={(e) => { e.preventDefault(); a.run(async () => { await send("PATCH", "/api/settings", form); setDone("you"); }); }}>
-      <h2>About you</h2>
-      <div className="field"><label htmlFor="about">Experience and goals</label><textarea id="about" value={form.about} onChange={(e) => { set({ ...form, about: e.target.value }); setDone(""); }} placeholder="Your experience, the tools you use, and where you want to get to" /></div>
+      <h2>How it answers</h2>
       <div className="field"><label htmlFor="instructions">Instructions for every chat</label><textarea id="instructions" value={form.instructions} onChange={(e) => { set({ ...form, instructions: e.target.value }); setDone(""); }} placeholder="How you like answers: short, with examples, blunt about mistakes…" /></div>
       <div className="field" style={{ maxWidth: "20rem" }}><label htmlFor="language">Preferred language</label><input id="language" value={form.language} onChange={(e) => { set({ ...form, language: e.target.value }); setDone(""); }} /></div>
       <Problem>{a.error}</Problem><div className="row"><button className="btn" disabled={a.busy}>Save</button><Saved when={done === "you"} /></div>

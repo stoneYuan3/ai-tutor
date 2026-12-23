@@ -20,14 +20,10 @@ Write to the learner as "you", in ${language || "English"}, using plain words an
 }
 
 export async function learner() {
-  const settings = await getSettings();
   const skills = await getSkills();
   const recent = await query<{ title: string; kind: string; feedback: any; reviewed: boolean }>(
     `select title, kind, feedback, reviewed from tasks where done_at is not null order by done_at desc limit 25`);
-  return `ABOUT THE LEARNER (their own words)
-${settings.about || "They haven't said anything about their experience. Start gently and find out through the first tasks."}
-
-SKILLS SEEN IN THEIR WORK (1 introduced, 2 practised, 3 comfortable, 4 solid)
+  return `SKILLS SEEN IN THEIR WORK (1 introduced, 2 practised, 3 comfortable, 4 solid)
 ${list(skills.slice(0, 60).map((s) => `${s.name}: ${s.level}. ${s.evidence.at(-1)?.note ?? ""}`))}
 
 RECENTLY COMPLETED TASKS, newest first
@@ -197,6 +193,8 @@ export async function writeLesson(id: string) {
   if (!task.lesson_topic) throw new UserError("This task has no lesson.");
   return streamReply(await teacher(), [{ role: "user", content: `${await learner()}
 
+${await readContext({ plan: plan.id })}
+
 ${describeTask(task, day, plan)}
 
 Write the lesson "${task.lesson_topic}" for this learner, as Markdown. Aim for a ${Math.min(task.minutes, 20)} minute read at most. Connect new ideas to things they already know. Use short, runnable code examples with a language on each code fence. Explain why, and when not to use it. Start with the first heading at level 2, and don't repeat the title. Don't answer the task's questions outright.` }],
@@ -247,6 +245,8 @@ export async function submitTask(id: string, draft: Draft) {
   const code = draft.link?.trim() ? await readGitHub(draft.link.trim()) : undefined;
 
   const result = await askJson(review, await teacher(), `${await learner()}
+
+${await readContext({ plan: plan.id })}
 
 ${describeTask(task, day, plan)}
 ${task.feedback ? `\nYOUR PREVIOUS REVIEW (check whether these points were dealt with)\n${JSON.stringify(task.feedback)}` : ""}

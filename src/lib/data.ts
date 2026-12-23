@@ -15,7 +15,7 @@ export type Focus = "practical" | "balanced" | "learning";
 export type Plan = { id: string; title: string; summary: string; why: string; interest: string; focus: Focus; minutes_per_day: number; weekdays: number[]; active: boolean; status: "open" | "completed"; created_at: string };
 export type Skill = { id: string; name: string; level: number; evidence: { note: string; date: string }[]; updated_at: string };
 export type Settings = {
-  about: string; instructions: string; language: string; timezone: string; minutes_per_day: number; weekdays: number[]; reminder_time: string; reminder_on: boolean;
+  instructions: string; language: string; timezone: string; minutes_per_day: number; weekdays: number[]; reminder_time: string; reminder_on: boolean;
   last_reminder: string; active_provider: string | null; github_token: string | null;
 };
 
