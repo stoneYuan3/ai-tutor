@@ -1,11 +1,9 @@
-"use client";
-import { useState } from "react";
-import { Problem } from "@/components/bits";
-import { send, useAction } from "@/components/client";
-export default function Login() {
-  const [password, setPassword] = useState("");
-  const { busy, error, run } = useAction();
-  return <main className="page" style={{ maxWidth: "24rem", paddingTop: "20vh" }}><form className="stack" onSubmit={(e) => { e.preventDefault(); run(async () => { await send("POST", "/api/login", { password }); location.href = "/"; }, false); }}>
-    <h1>Tutor</h1><div className="field"><label htmlFor="password">Password</label><input id="password" type="password" autoComplete="current-password" autoFocus required value={password} onChange={(e) => setPassword(e.target.value)} /></div>
-    <Problem>{error}</Problem><button className="btn primary" disabled={busy}>Sign in</button></form></main>;
+import type { Metadata } from "next";
+import { AccountForm } from "@/components/account";
+import { PasswordLogin } from "@/components/password-login";
+import { accountsOn } from "@/lib/context";
+export const metadata: Metadata = { title: "Sign in" };
+export default async function Login({ searchParams }: { searchParams: Promise<{ m?: string }> }) {
+  const { m } = await searchParams;
+  return accountsOn() ? <AccountForm mode="login" note={m} /> : <PasswordLogin />;
 }

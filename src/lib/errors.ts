@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
+import { runAs, sessionUser } from "./context";
 
 /** An error whose message is written for the person using the app. */
 export class UserError extends Error {
@@ -22,15 +23,27 @@ export function describe(error: unknown): { message: string; status: number } {
   return { message: "Something broke inside the app. The terminal it runs in has the details.", status: 500 };
 }
 
+/** Next.js uses thrown errors for redirects. Those must pass through. */
+const isRedirect = (error: any) => typeof error?.digest === "string" && error.digest.startsWith("NEXT_");
+
 type Handler<C> = (request: Request, context: C) => Promise<Response | object | void>;
-export function route<C = unknown>(handler: Handler<C>) {
+/** For the few routes that work without being signed in. */
+export function publicRoute<C = unknown>(handler: Handler<C>) {
   return async (request: Request, context: C) => {
     try {
       const result = await handler(request, context);
       return result instanceof Response ? result : NextResponse.json(result ?? { ok: true });
     } catch (error) {
+      if (isRedirect(error)) throw error;
       const { message, status } = describe(error);
       return NextResponse.json({ error: message }, { status });
     }
   };
 }
+
+/** For everything else: the handler only runs for a signed-in person, and only sees their data. */
+export const route = <C = unknown>(handler: Handler<C>) => publicRoute<C>(async (request, context) => {
+  const user = await sessionUser();
+  if (!user) throw new UserError("Sign in again to continue.", 401);
+  return runAs(user, () => handler(request, context));
+});

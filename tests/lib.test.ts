@@ -4,13 +4,15 @@ import { connectionOptions } from "../src/lib/db";
 import { extractJson } from "../src/lib/ai";
 import { parseGitHubUrl } from "../src/lib/github";
 import { checkLink, isPrivateAddress } from "../src/lib/links";
-import { describeSchedule, parseReply } from "../src/lib/proposal";
-import { nextStudyDates, rollForward, studyDates, today } from "../src/lib/schedule";
+import { describeDays, parseReply } from "../src/lib/proposal";
+import { busiestDay, formatMinutes, nextStudyDates, rollForward, today } from "../src/lib/schedule";
 
 const day = (id: string, date: string, completed_on: string | null = null) => ({ id, date, completed_on });
 
 test("study dates follow the chosen weekdays", () => {
-  assert.deepEqual(studyDates("2026-12-22", 7, [1, 2, 3, 4, 5]), ["2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25", "2026-12-28"]);
+  assert.deepEqual(nextStudyDates("2026-12-22", 5, [1, 2, 3, 4, 5]), ["2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25", "2026-12-28"]);
+  assert.deepEqual(busiestDay({ minutes_per_day: 30, weekdays: [1, 3] }, [{ minutes_per_day: 60, weekdays: [3, 4] }]), { day: "Wednesday", minutes: 90 });
+  assert.deepEqual([90, 60, 45].map(formatMinutes), ["1 h 30 min", "1 h", "45 min"]);
   assert.deepEqual(nextStudyDates("2026-12-26", 2, [1]), ["2026-12-28", "2027-01-04"]);
 });
 test("missed days slide forward in order", () => {
@@ -62,15 +64,14 @@ test("remote databases are always encrypted", () => {
   assert.equal(supabase.connectionString, "postgres://u.ref:p%40ss@aws-0-x.pooler.supabase.com:6543/postgres");
   assert.deepEqual(connectionOptions("postgres://u:p@db.example.com/db").ssl, { ca: undefined, rejectUnauthorized: true });
 });
-test("offers are read from chat replies", () => {
-  const block = '```plan\n{"goal":"Go","period_days":"21","minutes":45,"days":["Monday","sat","nonsense"]}\n```';
+test("overviews are read from chat replies", () => {
+  const block = '```plan\n{"title":"Go","minutes":45,"focus":"Practical","days":["Monday","sat","nonsense"],"milestones":[{"title":"One","objective":"Do it"},{"nope":1}]}\n```';
   const { text, proposal } = parseReply(`Sounds good.\n\n${block}`);
   assert.equal(text, "Sounds good.");
-  assert.deepEqual(proposal, { kind: "plan", goal: "Go", periodDays: 21, minutes: 45, weekdays: [1, 6], learned: "" });
-  assert.equal(describeSchedule(proposal as any), "3 weeks, Mon, Sat, 45 minutes a day");
-  assert.deepEqual(parseReply('Ok\n```change\n{"note":"Easier"}').proposal, { kind: "change", note: "Easier" });
-  assert.equal(parseReply("```plan\n{oops\n```").proposal?.kind, "unreadable");
-  assert.equal(parseReply('```plan\n{"period_days":9999,"minutes":-5}\n```').proposal?.kind, "plan");
+  assert.deepEqual(proposal, { kind: "plan", title: "Go", summary: "", why: "", goal: "", focus: "practical", minutes: 45, weekdays: [1, 6], milestones: [{ title: "One", objective: "Do it" }], learned: "" });
+  assert.equal(describeDays([0, 1, 6]), "Mon, Sat, Sun");
+  assert.deepEqual(parseReply('Ok\n```change\n{"plan":"ab12","milestones":[{"title":"A"}]}').proposal, { kind: "change", plan: "ab12", title: undefined, summary: undefined, focus: undefined, minutes: undefined, weekdays: undefined, milestones: [{ title: "A", objective: "" }] });
+  for (const bad of ["```plan\n{oops\n```", '```plan\n{"title":"No days"}\n```', '```change\n{"milestones":[{"title":"A"}]}\n```']) assert.equal(parseReply(bad).proposal?.kind, "unreadable", bad);
   // Nothing of the block shows while it streams in, and ordinary code is left alone.
   for (let i = 0; i <= block.length; i++) assert.equal(parseReply(`Hi\n\n${block.slice(0, i)}`).text, "Hi", String(i));
   assert.equal(parseReply("```ts\nconst plan = 1\n```").text, "```ts\nconst plan = 1\n```");

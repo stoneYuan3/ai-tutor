@@ -11,4 +11,6 @@ export const PROVIDERS: Provider[] = [
   { id: "ollama", label: "Ollama", note: "Free models running on your own computer.", baseUrl: "http://localhost:11434/v1", key: "none" },
   { id: "custom", label: "Other", note: "Any service with an OpenAI-compatible API, such as Groq, Mistral or LM Studio.", baseUrl: "", key: "optional" },
 ];
+/** Providers whose address people type in themselves. */
+export const ownAddress = (id: string) => id === "custom" || id === "ollama";
 export const provider = (id: string) => PROVIDERS.find((p) => p.id === id);

@@ -1,10 +1,10 @@
-// Opens the app to other devices on your Wi-Fi. Needs a password, since it holds your API keys.
+// Opens the app to other devices on your Wi-Fi. Needs accounts or a password, since it holds API keys.
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { networkInterfaces } from "node:os";
 
 for (const file of [".env.local", ".env"]) if (existsSync(file)) process.loadEnvFile(file);
-if (!process.env.APP_PASSWORD) {
+if (!process.env.APP_PASSWORD && !process.env.SUPABASE_URL) {
   console.error("\nAdd a password first: create a file called .env.local containing\n\n  APP_PASSWORD=something-long-and-private\n");
   process.exit(1);
 }

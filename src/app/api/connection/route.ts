@@ -14,7 +14,7 @@ export const POST = route(async (request) => {
   const connection = { ...(await resolveConnection(json)), model };
   await testConnection(connection);
   await query(`insert into connections (provider, base_url, model, api_key) values ($1,$2,$3,$4)
-    on conflict (provider) do update set base_url = excluded.base_url, model = excluded.model, api_key = excluded.api_key, updated_at = now()`,
+    on conflict (user_id, provider) do update set base_url = excluded.base_url, model = excluded.model, api_key = excluded.api_key, updated_at = now()`,
     [connection.provider, connection.baseUrl, model, connection.apiKey ? encrypt(connection.apiKey) : null]);
   await query(`update settings set active_provider = $1`, [connection.provider]);
 });

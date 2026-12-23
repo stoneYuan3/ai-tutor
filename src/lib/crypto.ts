@@ -36,15 +36,16 @@ export function safeEqual(a: string, b: string) {
 }
 
 const SESSION_DAYS = 90;
-const sign = (value: string) =>
-  createHmac("sha256", `${process.env.APP_PASSWORD}:${process.env.APP_SECRET ?? ""}`).update(value).digest("base64url");
+const sign = (value: string) => createHmac("sha256", `session:${secret()}:${process.env.APP_PASSWORD ?? ""}`).update(value).digest("base64url");
 
 export const sessionSeconds = SESSION_DAYS * 86400;
-export function createSession() {
-  const expires = String(Date.now() + sessionSeconds * 1000);
-  return `${expires}.${sign(expires)}`;
+/** `epoch` goes up when someone signs out everywhere or changes their password, which ends older sessions. */
+export function createSession(user: string, epoch: number) {
+  const value = `${user}.${epoch}.${Date.now() + sessionSeconds * 1000}`;
+  return `${value}.${sign(value)}`;
 }
-export function validSession(token?: string) {
-  const [expires, mac] = (token ?? "").split(".");
-  return !!mac && safeEqual(mac, sign(expires)) && Number(expires) > Date.now();
+export function readSession(token?: string) {
+  const [user, epoch, expires, mac] = (token ?? "").split(".");
+  if (!mac || !safeEqual(mac, sign(`${user}.${epoch}.${expires}`)) || Number(expires) < Date.now()) return undefined;
+  return { user, epoch: Number(epoch) };
 }

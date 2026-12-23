@@ -1,4 +1,5 @@
 const paths = {
+  attach: "M20 11.5l-8 8a5 5 0 0 1-7-7l8.5-8.5a3.4 3.4 0 0 1 4.8 4.8L10 17a1.7 1.7 0 0 1-2.4-2.4l7.4-7.4", context: "M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5",
   stop: "M7 7h10v10H7z", retry: "M19 12a7 7 0 1 1-2-5l2 2M19 4v5h-5", edit: "M5 19l1-4L16 5l3 3L9 18z", copy: "M9 9h10v10H9zM5 15V5h10", trash: "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13", plus: "M12 5v14M5 12h14",
   chat: "M5 5h14v10H11l-4 4v-4H5z", send: "M12 19V5M6 11l6-6 6 6", down: "M7 10l5 5 5-5",
   today: "M4 12h16M4 7h16M4 17h9", plan: "M6 4v16M6 6h12l-3 4 3 4H6", progress: "M5 19v-5M12 19V9M19 19V5",

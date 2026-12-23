@@ -2,7 +2,7 @@
 
 A chat app for any AI model, with a tutoring skill built in.
 
-Chat about anything. When you want to learn something, say so in your own words. Tutor offers a plan, prepares each day's tasks when the day comes, points you to good reading, reviews what you submit, and remembers which skills it has seen in your work.
+Chat about anything. When you want to learn something, say so in your own words. Tutor shows you an overview of a plan, changes it until you approve, then prepares each day's tasks, points you to good reading, reviews what you submit, and remembers which skills it has seen in your work.
 
 ## Run it
 
@@ -13,7 +13,17 @@ npm install
 npm run dev
 ```
 
-Open <http://localhost:3000>, connect an AI model, and start chatting. There is no database to set up: a small Postgres runs inside the app and keeps everything in `./data`. Back up or delete that folder to keep or reset your progress. Run only one copy of the app at a time.
+Open <http://localhost:3000>, connect an AI model, and start chatting. There is nothing else to set up: a small database runs inside the app and keeps everything in `./data`. Run only one copy of the app at a time.
+
+## Plans
+
+- **Several at once.** Each plan has its own time, study days and focus: mostly practical, balanced or mostly learning. New plans start switched off. Switching one on schedules its remaining days from today; switching it off keeps your progress.
+- **Overview first.** The tutor lists every day before anything is saved. Reply to change it, or approve it. Changes to a plan work the same way, and days you've started are never rewritten.
+- **Export and import.** A plan downloads as one Markdown file that people and other AI agents can read and continue. Files from Tutor load straight back in. A plan from anywhere else (Markdown, text or PDF) goes to the tutor, who turns it into an overview for you to approve.
+
+## Context
+
+Attach Markdown, text, code or PDF files to a chat, or paste text. Long pastes become attachments. An attachment is used in its chat and in plans made there, unless you turn on **Use in every chat** on the Context page. Files are read in your browser and only their text is saved, up to 100,000 characters each. Scanned PDFs have no text to read.
 
 ## AI models
 
@@ -26,28 +36,32 @@ Connect any of these in Settings, then switch between their models from the menu
 
 Keys are encrypted before they are stored.
 
+## Accounts
+
+Without setup, the app has one user and no sign-in. To let other people use it, connect [Supabase](https://supabase.com):
+
+1. Create a project. Copy `.env.example` to `.env.local` and fill in `DATABASE_URL`, `APP_SECRET`, `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`. The app creates its own tables.
+2. Decide about emails under **Authentication** in Supabase. Its built-in email service only delivers to members of your Supabase organization, so either:
+   - turn off **Confirm email**, and people can sign up without any email. Resetting a forgotten password won't work for them; or
+   - connect your own email service (custom SMTP), and both confirmation and password reset work.
+3. Under **URL Configuration**, set the Site URL to the app's address, and add `<address>/auth/confirm**` to the redirect URLs.
+4. Set `SIGNUP_CODE` if only people you invite should be able to sign up.
+
+The first person to create an account at `localhost`, on the computer that runs the app, takes over any plans already in that database. Data in `./data` isn't moved: export those plans and import them again.
+
+Everyone connects their own AI model and pays for their own use. ChatGPT sign-in only works on the computer that runs the app.
+
+**How data is kept apart.** Every query runs as a restricted database role that can only see rows of the signed-in person. The database enforces this, not only the app's code. Whoever runs the app can still open the database, so tell your users that.
+
 ## On your phone
 
-**Same Wi-Fi, for reading and tasks.** Create `.env.local` with a password, then start the shared version:
+**Same Wi-Fi.** `npm run lan` prints an address to open on your phone. It needs accounts, or a password: `APP_PASSWORD=something-long` in `.env.local`. Stop `npm run dev` first. This connection isn't encrypted, so only use it on a network you trust.
 
-```sh
-echo "APP_PASSWORD=something-long-and-private" > .env.local
-npm run lan
-```
+**Anywhere, with morning notifications.** Browsers only allow notifications on secure (https) sites, so the app has to be hosted. On Vercel, import this repository, add the same variables as in `.env.local` plus `CRON_SECRET`, and deploy. Then open the site on your phone, add it to the Home Screen, and turn on notifications in Settings.
 
-It prints the address to open on your phone. Stop `npm run dev` first. This connection isn't encrypted, so only use it on a network you trust.
-
-**Anywhere, with morning notifications.** Browsers only allow notifications on secure (https) sites, so the app has to be hosted. On Vercel:
-
-1. Create a [Supabase](https://supabase.com) project. Under **Connect**, copy the **Transaction pooler** address and put your database password in it. That is your `DATABASE_URL`. The app creates its own tables.
-2. Import this repository into Vercel and set `DATABASE_URL`, `APP_PASSWORD`, `APP_SECRET` and `CRON_SECRET` (see `.env.example`).
-3. Open the site on your phone, add it to the Home Screen, then turn on notifications in Settings.
-
-To use the same data on your laptop, put the same `DATABASE_URL` and `APP_SECRET` in `.env.local`. Progress already in `./data` isn't copied across.
+The reminder time is set for everyone in `vercel.json`, in UTC. The default, `0 15 * * *`, is 15:00 UTC. On Vercel's free plan it can arrive up to an hour late. `regions` in the same file should be close to your database.
 
 Supabase pauses free projects after a week with little activity. If that happens, restore the project from its dashboard.
-
-The reminder time is set in `vercel.json`, in UTC. The default, `0 15 * * *`, is 15:00 UTC, so change the hour to match your morning. On Vercel's free plan it can arrive up to an hour late.
 
 Notifications also work on your laptop without hosting, as long as the app is running.
 
@@ -57,7 +71,7 @@ How the chat teaches is written in plain language in `skills/tutoring/SKILL.md`.
 
 ## How it works
 
-- **Chat** is the home page. It answers like any other assistant until you want to learn something. Then it offers a plan, or a change to the current one. Nothing happens until you press the button.
+- **Chat** is the home page. It answers like any other assistant until you want to learn something. Then it proposes a plan, or a change to one you have. Nothing is saved until you approve.
 - **Plans** are outlines. Each day's tasks are written when you reach that day, so they can respond to your latest feedback.
 - **Missed days** slide forward. Nothing becomes overdue.
 - **Links** suggested by the model are opened by the app first. Missing pages are marked, and if nothing readable is left, the tutor writes a short lesson instead.
@@ -70,7 +84,10 @@ How the chat teaches is written in plain language in `skills/tutoring/SKILL.md`.
 | `src/lib/chat.ts`, `src/lib/proposal.ts` | The home page chat and its plan offers |
 | `src/lib/ai.ts` | Talking to any provider |
 | `src/lib/chatgpt.ts` | Sign in with ChatGPT |
-| `src/lib/db.ts` | Tables, and the switch between built-in and hosted Postgres |
+| `src/lib/db.ts`, `src/lib/migrations.ts` | The database, and the rules that keep people's data apart |
+| `src/lib/accounts.ts`, `src/lib/context.ts` | Sign-in, and who a request belongs to |
+| `src/lib/plan-file.ts` | Exported plans |
+| `src/lib/documents.ts` | Files and text people share |
 | `src/lib/schedule.ts` | Study dates |
 | `src/app/api` | The API |
 | `src/components` | The interface |
@@ -80,7 +97,7 @@ How the chat teaches is written in plain language in `skills/tutoring/SKILL.md`.
 ```sh
 npm run typecheck
 npm test
-npm run mock-ai   # a pretend AI provider, so you can click around without a key
+npm run mock-ai   # a pretend AI provider and login service, so you can click around without keys
 ```
 
-With the mock running, choose **Other** in Settings, use the address `http://localhost:4010/v1` and the model `mock`. It can also stand in for ChatGPT sign-in; `scripts/mock-chatgpt.mjs` says how.
+With the mock running, choose **Other** in Settings, use the address `http://localhost:4010/v1` and the model `mock`. It can also stand in for ChatGPT sign-in; `scripts/mock-chatgpt.mjs` says how, and `scripts/mock-supabase.mjs` does the same for accounts.

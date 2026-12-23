@@ -8,7 +8,8 @@ import { planModels, planReply } from "./chatgpt";
 import { decrypt } from "./crypto";
 import { query } from "./db";
 import { UserError } from "./errors";
-import { provider, type ProviderId } from "./providers";
+import { guardedFetch } from "./links";
+import { ownAddress, provider, type ProviderId } from "./providers";
 
 export type Message = { role: "user" | "assistant"; content: string };
 export type Connection = { provider: ProviderId; baseUrl: string; model: string; apiKey?: string };
@@ -28,7 +29,7 @@ function languageModel(c: Connection): LanguageModel {
     case "anthropic": return createAnthropic({ apiKey: c.apiKey, baseURL })(c.model);
     case "openai": return createOpenAI({ apiKey: c.apiKey, baseURL })(c.model);
     case "google": return createGoogleGenerativeAI({ apiKey: c.apiKey, baseURL })(c.model);
-    default: return createOpenAICompatible({ name: c.provider, apiKey: c.apiKey, baseURL })(c.model);
+    default: return createOpenAICompatible({ name: c.provider, apiKey: c.apiKey, baseURL, ...(ownAddress(c.provider) ? { fetch: guardedFetch } : {}) })(c.model);
   }
 }
 
@@ -138,8 +139,9 @@ export async function listModels(c: Omit<Connection, "model">): Promise<string[]
   const suffix = c.provider === "anthropic" ? "?limit=1000" : c.provider === "google" ? "?pageSize=1000" : "";
   let response: Response;
   try {
-    response = await fetch(`${base}/models${suffix}`, { headers, signal: AbortSignal.timeout(20_000) });
-  } catch {
+    response = await (ownAddress(c.provider) ? guardedFetch : fetch)(`${base}/models${suffix}`, { headers, signal: AbortSignal.timeout(20_000) });
+  } catch (error) {
+    if (error instanceof UserError) throw error;
     throw new UserError(c.provider === "ollama" ? "Couldn't reach Ollama. Check that it is running." : `Couldn't reach ${base}.`, 502);
   }
   if (response.status === 401 || response.status === 403) throw new UserError("The provider rejected this API key.", 502);

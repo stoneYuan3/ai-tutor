@@ -1,14 +1,16 @@
 import { recentChats, type ChatMessage } from "@/lib/chat";
-import { getActivePlan, getTasks } from "@/lib/data";
+import { getPlans, getToday } from "@/lib/data";
 import { query } from "@/lib/db";
 import { Chat } from "./chat";
+import { Dashboard } from "./dashboard";
 
-export async function ChatPage({ chat }: { chat?: { id: string; messages: ChatMessage[] } }) {
+export async function ChatPage({ chat, draft, document }: { chat?: { id: string; messages: ChatMessage[] }; draft?: string; document?: { id: string; name: string } }) {
   const [model] = await query<{ provider: string; model: string }>(`select c.provider, c.model from settings s join connections c on c.provider = s.active_provider`);
-  const active = await getActivePlan();
-  const day = active?.current;
-  const tasks = !chat && day ? await getTasks(day.id) : [];
-  return <Chat key={chat?.id ?? "new"} id={chat?.id} messages={chat?.messages ?? []} model={model} plan={active?.plan.title}
-    today={!chat && day ? { title: day.title, tasks: tasks.map((t) => ({ minutes: t.minutes, done: !!t.done_at })) } : undefined}
-    recent={chat ? [] : (await recentChats()).slice(0, 5)} />;
+  const plans = await getPlans();
+  const today = chat ? undefined : await getToday();
+  const show = today && (today.items.length > 0 || today.later.length > 0 || plans.some((p) => p.status === "open"));
+  return <Chat key={chat?.id ?? `new ${draft ?? ""}${document?.id ?? ""}`} id={chat?.id} messages={chat?.messages ?? []} model={model} plans={plans.map((p) => ({ id: p.id, title: p.title, active: p.active }))}
+    recent={chat ? [] : (await recentChats()).slice(0, 5)} draft={draft} document={document}>
+    {show && !draft && !document && <Dashboard today={today} plans={plans} />}
+  </Chat>;
 }

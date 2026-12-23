@@ -15,7 +15,7 @@ export default async function Progress() {
           <div><p className="day-title">{s.name}</p><p className="soft">{s.evidence.at(-1)?.note}</p></div></li>))}</ul>
         : <p>Submit your first task for review to start your record.</p>}
       {plans.length > 0 && <section className="stack"><h2>Plans</h2><ul className="list">{plans.map((p) => (
-        <li key={p.id}><Link className="task" style={{ gridTemplateColumns: "minmax(0,1fr) auto" }} href={p.status === "active" ? "/plan" : `/plan?id=${p.id}`}><span className="task-title">{p.title}</span><span className="soft small">{p.done} of {p.total} days</span></Link></li>))}</ul></section>}
+        <li key={p.id}><Link className="task" style={{ gridTemplateColumns: "minmax(0,1fr) auto" }} href={`/plans/${p.id}`}><span className="task-title">{p.title}</span><span className="soft small">{p.done} of {p.total} days</span></Link></li>))}</ul></section>}
     </div>
   );
 }

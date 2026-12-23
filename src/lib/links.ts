@@ -1,6 +1,9 @@
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 
+import { accountsOn } from "./context";
+import { UserError } from "./errors";
+
 export type LinkStatus = "ok" | "unverified" | "dead";
 
 export function isPrivateAddress(ip: string) {
@@ -56,3 +59,17 @@ async function firstPart(response: Response) {
   await reader.cancel().catch(() => {});
   return text;
 }
+
+/**
+ * For addresses people type in themselves, such as an Ollama server. When the app is shared with others,
+ * these must be public, or someone could use the app to reach into the network it runs on.
+ */
+export const guardedFetch: typeof fetch = async (input, init) => {
+  const shared = accountsOn() && (process.env.NODE_ENV === "production" || !!process.env.VERCEL) && process.env.ALLOW_LOCAL_MODELS !== "1";
+  if (shared) {
+    const url = new URL(input instanceof Request ? input.url : input);
+    const addresses = await lookup(url.hostname.replace(/^\[|\]$/g, ""), { all: true }).catch(() => []);
+    if (url.protocol !== "https:" || !addresses.length || addresses.some((a) => isPrivateAddress(a.address))) throw new UserError("This address can't be used here. It has to be a public https address.");
+  }
+  return fetch(input, { ...init, redirect: shared ? "error" : init?.redirect });
+};

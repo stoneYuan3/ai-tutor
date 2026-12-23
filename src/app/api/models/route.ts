@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { listModels, savedConnections } from "@/lib/ai";
+import { currentUser } from "@/lib/context";
 import { query } from "@/lib/db";
 import { route, UserError } from "@/lib/errors";
 import { provider } from "@/lib/providers";
@@ -8,11 +9,12 @@ import { provider } from "@/lib/providers";
 const NOT_CHAT = /embed|whisper|tts|speech|audio|realtime|transcri|image|dall-e|sora|veo|imagen|moderation|rerank|guard|babbage|davinci|aqa/i;
 const cache = globalThis as unknown as { __models?: Map<string, { at: number; models: string[] }> };
 
-/** Every model the connected providers offer. */
+/** Every model your connected providers offer. */
 export const GET = route(async () => {
+  const user = await currentUser();
   const known = (cache.__models ??= new Map());
   const groups = await Promise.all((await savedConnections()).map(async (c) => {
-    const key = `${c.provider} ${c.baseUrl}`;
+    const key = `${user} ${c.provider} ${c.baseUrl}`;
     let models = known.get(key);
     if (!models || Date.now() - models.at > 10 * 60_000) {
       const found = await listModels(c).then((all) => all.filter((m) => !NOT_CHAT.test(m)), () => undefined);

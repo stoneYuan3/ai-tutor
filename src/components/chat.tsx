@@ -2,21 +2,30 @@
 import Link from "next/link";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ChatMessage } from "@/lib/chat";
-import { describeSchedule, parseReply, type Proposal } from "@/lib/proposal";
+import { FOCUS } from "@/lib/labels";
+import { describeDays, parseReply, type Proposal } from "@/lib/proposal";
+import { formatMinutes } from "@/lib/schedule";
 import { Icon, Problem, Waiting } from "./bits";
 import { send, stream, useAction } from "./client";
 import { ModelPicker, type ActiveModel } from "./model-picker";
+import { PlanSwitch } from "./plans";
 import { Prose } from "./prose";
+import { ACCEPT, LONG_PASTE, readFile } from "./read-file";
 
+type PlanInfo = { id: string; title: string; active: boolean };
+type Attachment = { id: string; name: string; cut?: boolean };
 type Props = {
-  id?: string; messages: ChatMessage[]; model?: ActiveModel; plan?: string; recent: { id: string; title: string }[];
-  today?: { title: string; tasks: { minutes: number; done: boolean }[] };
+  id?: string; messages: ChatMessage[]; model?: ActiveModel; plans: PlanInfo[]; recent: { id: string; title: string }[];
+  draft?: string; document?: Attachment; children?: React.ReactNode;
 };
 
-export function Chat({ id, messages, model, plan, today, recent }: Props) {
-  const [draft, setDraft] = useState("");
+export function Chat({ id, messages, model, plans, recent, draft: initial, document: given, children }: Props) {
+  const [draft, setDraft] = useState(initial ?? (given ? "Turn this into a plan here. Keep its structure, and show me the overview first." : ""));
+  const [files, setFiles] = useState<Attachment[]>(given ? [given] : []);
+  const attach = useAction();
+  const picker = useRef<HTMLInputElement>(null);
   // The exchange in progress, until the saved version arrives from the server.
-  const [live, setLive] = useState<{ question: string; reply: string; replace: boolean }>();
+  const [live, setLive] = useState<{ question: string; reply: string; replace: boolean; files: Attachment[] }>();
   const [editing, setEditing] = useState(false);
   const { busy, error, run, router } = useAction();
   const input = useRef<HTMLTextAreaElement>(null);
@@ -26,7 +35,7 @@ export function Chat({ id, messages, model, plan, today, recent }: Props) {
   const empty = !messages.length && !live;
 
   useEffect(() => { setLive(undefined); }, [last?.id]);
-  useEffect(() => { if (matchMedia("(pointer: fine)").matches) input.current?.focus(); }, []);
+  useEffect(() => { if (matchMedia("(pointer: fine)").matches) input.current?.focus(); input.current?.setSelectionRange(1e6, 1e6); }, []);
   // Stay at the newest words, unless they scrolled up to read.
   useEffect(() => {
     const watch = () => { follow.current = document.documentElement.scrollHeight - innerHeight - scrollY < 120; };
@@ -35,68 +44,85 @@ export function Chat({ id, messages, model, plan, today, recent }: Props) {
   }, []);
   useLayoutEffect(() => { if (follow.current && !empty) scrollTo(0, document.documentElement.scrollHeight); }, [last?.id, live, error]);
 
-  const ask = async (question = draft.trim(), replace = editing) => {
-    if (!question || busy) return;
+  const addFiles = (list: Iterable<File>) => attach.run(async () => {
+    for (const file of list) {
+      const read = await readFile(file);
+      const saved = await send<Attachment>("POST", "/api/documents", read);
+      setFiles((now) => [...now, { ...saved, name: read.name }]);
+    }
+  }, false);
+  const removeFile = (file: Attachment) => { setFiles((now) => now.filter((f) => f.id !== file.id)); send("DELETE", `/api/documents/${file.id}`).catch(() => {}); };
+
+  const ask = async (question = draft.trim() || (files.length ? "Here's some context to work with." : ""), replace = editing) => {
+    if (!question || busy || attach.busy) return;
+    const sending = files;
     follow.current = true;
-    setDraft(""); setEditing(false); setLive({ question, reply: "", replace });
+    setDraft(""); setFiles([]); setEditing(false); setLive({ question, reply: "", replace, files: sending });
     const stopper = (abort.current = new AbortController());
     let saved = id, text = "";
     const ok = await run(async () => {
       try {
-        await stream("/api/chats", { chatId: id, message: question, replace }, (reply) => { text = reply; setLive({ question, reply, replace }); }, (response) => { saved = response.headers.get("X-Chat-Id") ?? id; }, stopper.signal);
+        await stream("/api/chats", { chatId: id, message: question, replace, documents: sending.map((f) => f.id) }, (reply) => { text = reply; setLive({ question, reply, replace, files: sending }); }, (response) => { saved = response.headers.get("X-Chat-Id") ?? id; }, stopper.signal);
       } catch (e) {
         if (!stopper.signal.aborted) throw e;
-        if (!text) return void setDraft(question); // stopped before the first word: nothing to keep
+        if (!text) { setDraft(question); setFiles(sending); return; } // stopped before the first word: nothing to keep
         for (let i = 0; i < 20 && (await send("GET", `/api/chats/${saved}`)).last === (last?.id ?? null); i++) await new Promise((r) => setTimeout(r, 200));
       }
       if (!id && saved) router.replace(`/c/${saved}`);
     });
-    if (!ok) { setDraft(question); setEditing(replace); }
+    if (!ok) { setDraft(question); setFiles(sending); setEditing(replace); }
     if (!ok || !text) setLive(undefined);
   };
   const suggest = (text: string) => { setDraft(text); input.current?.focus(); };
 
-  const composer = <form className="composer" onSubmit={(e) => { e.preventDefault(); ask(); }}>
+  const composer = <form className="composer" onSubmit={(e) => { e.preventDefault(); ask(); }}
+    onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) e.preventDefault(); }} onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); addFiles([...e.dataTransfer.files]); } }}>
     {editing && <div className="editing small"><span>Editing your last message</span><button type="button" className="link" onClick={() => { setEditing(false); setDraft(""); }}>Cancel</button></div>}
+    {(files.length > 0 || attach.busy) && <ul className="files">{files.map((f) => <li key={f.id}><span>{f.name}</span>{f.cut && <span className="soft small">Long: only the start is read</span>}<button type="button" aria-label={`Remove ${f.name}`} onClick={() => removeFile(f)}><Icon name="close" size={14} /></button></li>)}{attach.busy && <li><span className="soft">Reading</span></li>}</ul>}
     <label className="sr" htmlFor="message">Message</label>
     <textarea id="message" ref={input} rows={1} value={draft} placeholder={empty ? "Ask anything, or say what you want to learn" : "Reply"} onChange={(e) => setDraft(e.target.value)}
+      onPaste={(e) => {
+        const text = e.clipboardData.getData("text/plain");
+        if (e.clipboardData.files.length && !text) { e.preventDefault(); addFiles([...e.clipboardData.files]); }
+        else if (text.length > LONG_PASTE) { e.preventDefault(); addFiles([new File([text], "Pasted text", { type: "text/plain" })]); }
+      }}
       onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && matchMedia("(pointer: fine)").matches) { e.preventDefault(); ask(); } }} />
-    <div className="composer-row"><ModelPicker active={model} />{busy && live ? <button key="stop" type="button" className="btn send" aria-label="Stop" onClick={() => abort.current?.abort()}><Icon name="stop" /></button>
-      : <button key="send" className="btn primary send" disabled={busy || !draft.trim() || !model} aria-label="Send"><Icon name="send" /></button>}</div>
+    <input ref={picker} type="file" hidden multiple accept={ACCEPT} aria-label="Attach files" onChange={(e) => { addFiles([...(e.target.files ?? [])]); e.target.value = ""; }} />
+    <div className="composer-row"><div className="composer-tools"><button type="button" className="icon-btn" title="Attach Markdown, text or PDF" aria-label="Attach files" onClick={() => picker.current?.click()}><Icon name="attach" /></button><ModelPicker active={model} /></div>{busy && live ? <button key="stop" type="button" className="btn send" aria-label="Stop" onClick={() => abort.current?.abort()}><Icon name="stop" /></button>
+      : <button key="send" className="btn primary send" disabled={busy || attach.busy || (!draft.trim() && !files.length) || !model} aria-label="Send"><Icon name="send" /></button>}</div>
   </form>;
 
-  if (empty) return <div className="chat empty">
-    <h1>What are we working on?</h1>
-    <Problem>{error}</Problem>
-    {composer}
-    {model ? <div className="starters">{([["Explain something", "Explain "], ["Review my code", "Review this code:\n\n"],
-      ...(plan ? [["Change my plan", "I'd like to change my plan: "], ["Quiz me", "Quiz me on what I've learned so far, one question at a time."]]
-        : [["Plan something to learn", "I have an hour a day for two weeks and I'd like to learn "], ["Pick a topic for me", "Pick something for me to learn. I have an hour a day for two weeks."]])]).map(([label, text]) => <button key={label} className="btn" onClick={() => suggest(text)}>{label}</button>)}</div>
-      : <p className="soft">First, <Link href="/settings">connect an AI model</Link>. You can use a ChatGPT plan, an API key from any provider, or a free model on your own computer.</p>}
-    {today && <Link className="today-strip" href="/today"><span className="row" style={{ justifyContent: "space-between" }}><span className="task-title">Today: {today.title}</span>
-      <span className="soft small">{today.tasks.length ? `${today.tasks.filter((t) => t.done).length} of ${today.tasks.length} done` : "Ready to start"}</span></span>
-      {today.tasks.length > 0 && <span className="hour" aria-hidden>{today.tasks.map((t, i) => <span key={i} className={t.done ? "done" : ""} style={{ flexGrow: t.minutes }} />)}</span>}</Link>}
-    {recent.length > 0 && <section className="recent-inline stack tight"><h2>Recent chats</h2><ul className="list">{recent.map((c) => <li key={c.id}><Link href={`/c/${c.id}`}>{c.title}</Link></li>)}</ul></section>}
-  </div>;
+  const starters = model && !draft && !files.length && <div className="starters">{[["Explain something", "Explain "], ["Review my code", "Review this code:\n\n"],
+    ...(plans.length ? [["Plan something new", "I'd like a new plan for "], ["Quiz me", "Quiz me on what I've learned so far, one question at a time."]]
+      : [["Plan something to learn", "I have an hour a day for two weeks and I'd like to learn "], ["Pick a topic for me", "Pick something for me to learn. I have an hour a day for two weeks."]])].map(([label, text]) => <button key={label} className="btn" onClick={() => suggest(text)}>{label}</button>)}</div>;
+  const connect = !model && <p className="soft">First, <Link href="/settings">connect an AI model</Link>. You can use a ChatGPT plan, an API key from any provider, or a free model on your own computer.</p>;
+  const history = recent.length > 0 && <section className="recent-inline stack tight"><h2>Recent chats</h2><ul className="list">{recent.map((c) => <li key={c.id}><Link href={`/c/${c.id}`}>{c.title}</Link></li>)}</ul></section>;
+  const problems = <><Problem>{error}</Problem><Problem>{attach.error}</Problem></>;
+
+  // With plans, a new chat opens on today's work and the message box waits below, as in any chat.
+  if (empty && children) return <div className="chat"><div className="thread home">{children}{history}</div><div className="dock">{problems}{connect}{starters}{composer}</div></div>;
+  if (empty) return <div className="chat empty"><h1>What are we working on?</h1>{problems}{composer}{starters}{connect}{history}</div>;
 
   return <div className="chat">
     <div className="chat-top"><DeleteChat id={id} /></div>
     <div className="thread" aria-live="polite">
-      {(live?.replace ? messages.slice(0, -2) : messages).map((m) => <Bubble key={m.id} role={m.role} content={m.content}
+      {(live?.replace ? messages.slice(0, -2) : messages).map((m) => <Bubble key={m.id} role={m.role} content={m.content} files={m.attachments}
         actions={m.role === "assistant" ? <>
           <Copy text={parseReply(m.content).text} />
           {m === last && !live && !m.result && <button className="icon-btn" title="Try again" aria-label="Try again" disabled={busy} onClick={() => ask(messages.at(-2)!.content, true)}><Icon name="retry" size={18} /></button>}</>
           : m === messages.at(-2) && !live && !last?.result && <button className="icon-btn" title="Edit" aria-label="Edit" disabled={busy} onClick={() => { setEditing(true); suggest(m.content); }}><Icon name="edit" size={18} /></button>}>
-        {(proposal) => <Offer chatId={id!} proposal={proposal} result={m.result} current={m === last && !live} plan={plan} />}</Bubble>)}
-      {live && <><Bubble role="user" content={live.question} />
-        {live.reply ? <Bubble role="assistant" content={live.reply}>{() => <Waiting>Putting the plan together</Waiting>}</Bubble> : <Waiting>Thinking</Waiting>}</>}
+        {(proposal) => <Overview chatId={id!} proposal={proposal} result={m.result} current={m === last && !live} plans={plans} retry={() => ask("The overview didn't come through. Please send it again.", false)} />}</Bubble>)}
+      {live && <><Bubble role="user" content={live.question} files={live.files} />
+        {live.reply ? <Bubble role="assistant" content={live.reply}>{() => <Waiting>{`Writing the overview${count(live.reply)}`}</Waiting>}</Bubble> : <Waiting>Thinking</Waiting>}</>}
     </div>
-    <div className="dock"><Problem>{error}</Problem>{composer}</div>
+    <div className="dock">{problems}{composer}</div>
   </div>;
 }
 
-function Bubble({ role, content, actions, children }: { role: string; content: string; actions?: React.ReactNode; children?: (proposal: Proposal) => React.ReactNode }) {
-  if (role === "user") return <div className="turn mine"><p className="you">{content}</p>{actions && <div className="turn-actions">{actions}</div>}</div>;
+const count = (reply: string) => { const n = reply.match(/"objective"/g)?.length; return n ? `, day ${n}` : ""; };
+
+function Bubble({ role, content, files, actions, children }: { role: string; content: string; files?: Attachment[]; actions?: React.ReactNode; children?: (proposal: Proposal) => React.ReactNode }) {
+  if (role === "user") return <div className="turn mine">{!!files?.length && <ul className="files">{files.map((f) => <li key={f.id}><span>{f.name}</span></li>)}</ul>}<p className="you">{content}</p>{actions && <div className="turn-actions">{actions}</div>}</div>;
   const { text, proposal } = parseReply(content);
   return <div className="turn"><div className="stack">{text && <Prose>{text}</Prose>}{proposal && children?.(proposal)}</div>{actions && <div className="turn-actions">{actions}</div>}</div>;
 }
@@ -106,21 +132,25 @@ function Copy({ text }: { text: string }) {
   return <button className="icon-btn" title="Copy" aria-label={done ? "Copied" : "Copy"} onClick={() => navigator.clipboard?.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1500); }, () => {})}><Icon name={done ? "check" : "copy"} size={18} /></button>;
 }
 
-function Offer({ chatId, proposal, result, current, plan }: { chatId: string; proposal: Proposal; result: ChatMessage["result"]; current: boolean; plan?: string }) {
+/** The plan or change the tutor proposes, laid out for approval. */
+function Overview({ chatId, proposal, result, current, plans, retry }: { chatId: string; proposal: Proposal; result: ChatMessage["result"]; current: boolean; plans: PlanInfo[]; retry: () => void }) {
   const { busy, error, run } = useAction();
-  const act = () => run(() => send("POST", `/api/chats/${chatId}`, { timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }));
-  if (proposal.kind === "unreadable") return current ? <p className="error">The offer in this message got garbled. Ask for it again.</p> : null;
-  if (result) return <div className="offer done"><p><strong>{result.title}</strong></p><p>{result.kind === "plan" ? "Your plan is ready." : "Your plan is updated."}</p>
-    <div className="row"><Link className="btn primary" href="/today">Go to today's tasks</Link><Link className="btn" href="/plan">See the plan</Link></div></div>;
+  if (proposal.kind === "unreadable") return current ? <div className="stack"><p className="error">The overview didn't come through properly.</p><div><button className="btn" onClick={retry}>Ask for it again</button></div></div> : null;
   const isPlan = proposal.kind === "plan";
-  return <div className="offer">
-    {isPlan ? <><p><strong>{describeSchedule(proposal)}</strong></p>{proposal.goal && <p>{proposal.goal}</p>}{proposal.learned && <p className="soft small">Also adds to your profile: {proposal.learned}</p>}</> : <p>{proposal.note}</p>}
-    {current && <>
-      {isPlan && plan && !busy && <p className="soft small">This replaces your current plan, {plan}. Finished work is kept.</p>}
-      <Problem>{error}</Problem>
-      {busy ? <Waiting>{isPlan ? "Working out what each day should achieve. This can take a minute." : "Rewriting the days you haven't started. This can take a minute."}</Waiting>
-        : <div><button className="btn primary" onClick={act}>{isPlan ? "Create this plan" : "Change my plan"}</button></div>}
-    </>}
+  const target = plans.find((p) => (result ? p.id === result.plan : !isPlan && p.id.startsWith(proposal.plan.toLowerCase())));
+  const facts = [proposal.focus && FOCUS[proposal.focus], proposal.minutes && `${formatMinutes(proposal.minutes)} a day`, proposal.weekdays && describeDays(proposal.weekdays)].filter(Boolean).join(", ");
+  const days = <ol className="milestones">{proposal.milestones.map((m, i) => <li key={i}><span className="task-title">{m.title}</span>{m.objective && <span className="soft small">{m.objective}</span>}</li>)}</ol>;
+  return <div className={`overview${result ? " done" : ""}`}>
+    <div className="stack tight"><h2>{isPlan ? proposal.title : `${proposal.title ?? target?.title ?? "Your plan"}: remaining days`}</h2>
+      {proposal.summary && <p>{proposal.summary}</p>}{isPlan && proposal.why && <p className="soft">{proposal.why}</p>}
+      <p className="soft small">{[`${proposal.milestones.length} study ${proposal.milestones.length === 1 ? "day" : "days"}`, facts].filter(Boolean).join(". ")}</p></div>
+    {current && !result ? days : <details><summary>See the days</summary>{days}</details>}
+    {isPlan && proposal.learned && !result && <p className="soft small">Also adds to your profile: {proposal.learned}</p>}
+    {result && <div className="stack"><p>{isPlan ? "Approved and saved." : "Approved. Your plan is updated."}{isPlan && target && !target.active ? " It's off until you switch it on." : ""}</p>
+      {target ? <div className="row"><PlanSwitch id={target.id} title={target.title} active={target.active} /><Link className="btn" href={`/plans/${target.id}`}>See the plan</Link>{target.active && <Link className="btn" href="/today">Go to today's tasks</Link>}</div>
+        : <p className="soft small">This plan has since been deleted.</p>}</div>}
+    {current && !result && <><Problem>{error}</Problem>
+      <div className="row"><button className="btn primary" disabled={busy} onClick={() => run(() => send("POST", `/api/chats/${chatId}`))}>{isPlan ? "Approve plan" : "Approve changes"}</button><span className="soft small">Or reply with what you'd change.</span></div></>}
   </div>;
 }
 

@@ -1,7 +1,8 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { decrypt, encrypt, safeEqual } from "./crypto";
-import { query, tx, type Query } from "./db";
+import { runAs } from "./context";
+import { query, system, tx, type Query } from "./db";
 import { UserError } from "./errors";
 
 /**
@@ -22,8 +23,9 @@ type Tokens = { access: string; refresh: string; id: string };
 type Pending = { state: string; nonce: string; verifier: string; redirect: string; client: string; back: string; created: number };
 export type SignInResult = "ok" | "denied" | "expired" | "no-plan" | "other-account" | "failed";
 
+const fingerprint = (state: string) => createHash("sha256").update(state).digest("hex");
 const random = () => randomBytes(32).toString("base64url");
-const lock = async (q: Query) => (await q<Row>(`select * from chatgpt where id = 1 for update`))[0];
+const lock = async (q: Query) => (await q<Row>(`select * from chatgpt for update`))[0];
 
 export async function chatgptStatus() {
   const [row] = await query<{ email: string | null; signed_in: boolean; known: boolean }>(`select email, tokens is not null as signed_in, client_id is not null as known from chatgpt`);
@@ -41,7 +43,7 @@ export async function startSignIn(origin: string, differentAccount: boolean) {
     const host = row.host_id ?? `urn:uuid:${randomUUID()}`;
     const returning = !differentAccount && row.client_id;
     if (returning) pending.client = row.client_id!;
-    await q(`update chatgpt set host_id = $1, pending = $2 where id = 1`, [host, encrypt(JSON.stringify(pending))]);
+    await q(`update chatgpt set host_id = $1, pending = $2, state_hash = $3`, [host, encrypt(JSON.stringify(pending)), fingerprint(pending.state)]);
 
     const url = new URL(`${AUTH}/api/accounts/authorize`);
     const params: Record<string, string> = {
@@ -60,13 +62,19 @@ export async function startSignIn(origin: string, differentAccount: boolean) {
 
 /** Handles the browser coming back from OpenAI. */
 export async function finishSignIn(params: URLSearchParams): Promise<{ result: SignInResult; back?: string }> {
+  // The browser returns without a session cookie. The one-time state says whose sign-in this is.
+  const [owner] = await system.query<{ user_id: string }>(`select user_id from chatgpt where state_hash = $1`, [fingerprint(params.get("state") ?? "")]);
+  return owner ? runAs(owner.user_id, () => finish(params)) : { result: "expired" };
+}
+
+async function finish(params: URLSearchParams): Promise<{ result: SignInResult; back?: string }> {
   // A sign-in attempt can be answered once, and only by whoever holds its random state.
   const pending = await tx(async (q) => {
     const row = await lock(q);
     if (!row.pending) return;
     const saved = JSON.parse(decrypt(row.pending)) as Pending;
     if (!safeEqual(params.get("state") ?? "", saved.state)) return;
-    await q(`update chatgpt set pending = null where id = 1`);
+    await q(`update chatgpt set pending = null, state_hash = null`);
     return saved;
   });
   if (!pending || Date.now() - pending.created > PENDING_MINUTES * 60_000) return { result: "expired", back: pending?.back };
@@ -87,7 +95,7 @@ export async function finishSignIn(params: URLSearchParams): Promise<{ result: S
     return await tx(async (q) => {
       const row = await lock(q);
       if (!isNew && row.sub && row.sub !== payload.sub) return { result: "other-account" as const, back };
-      await q(`update chatgpt set client_id = $1, sub = $2, email = $3, tokens = $4, expires_at = $5 where id = 1`, [
+      await q(`update chatgpt set client_id = $1, sub = $2, email = $3, tokens = $4, expires_at = $5`, [
         client, payload.sub, typeof payload.email === "string" ? payload.email : null,
         allowed ? encrypt(JSON.stringify({ access: data.access_token, refresh: data.refresh_token, id: data.id_token } satisfies Tokens)) : null,
         allowed ? expiry(data.expires_in) : null,
@@ -105,7 +113,7 @@ export async function signOut() {
   const row = await tx(async (q) => {
     const current = await lock(q);
     // The client and host ids stay, so signing in again reuses this registration.
-    await q(`update chatgpt set tokens = null, expires_at = null, pending = null where id = 1`);
+    await q(`update chatgpt set tokens = null, expires_at = null, pending = null, state_hash = null`);
     return current;
   });
   if (!row.tokens) return true;
@@ -154,12 +162,12 @@ async function accessToken() {
 
     const { ok, data } = await tokenRequest({ grant_type: "refresh_token", client_id: row.client_id!, refresh_token: tokens.refresh }).catch(() => ({ ok: false, data: {} as any }));
     if (ok && data.access_token) {
-      await q(`update chatgpt set tokens = $1, expires_at = $2 where id = 1`, [
+      await q(`update chatgpt set tokens = $1, expires_at = $2`, [
         encrypt(JSON.stringify({ access: data.access_token, refresh: data.refresh_token ?? tokens.refresh, id: data.id_token ?? tokens.id } satisfies Tokens)), expiry(data.expires_in)]);
       return `token:${data.access_token}`;
     }
     if (ENDED.has(data.error?.code ?? data.error)) {
-      await q(`update chatgpt set tokens = null, expires_at = null where id = 1`);
+      await q(`update chatgpt set tokens = null, expires_at = null`);
       return "ended";
     }
     return left > 30_000 ? `token:${tokens.access}` : "unavailable";

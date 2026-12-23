@@ -3,7 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Icon } from "./bits";
 
-const items = [["/today", "Today", "today"], ["/plan", "Plan", "plan"], ["/progress", "Progress", "progress"], ["/settings", "Settings", "settings"]] as const;
+const items = [["/today", "Today", "today"], ["/plans", "Plans", "plan"], ["/context", "Context", "context"], ["/progress", "Progress", "progress"], ["/settings", "Settings", "settings"]] as const;
 
 export function toggleTheme() {
   const root = document.documentElement;
@@ -17,7 +17,7 @@ export function Nav({ chats }: { chats: { id: string; title: string }[] }) {
     <nav className="nav" aria-label="Main">
       <span className="brand">Tutor</span>
       <Link href="/" className="new-chat" aria-current={active("/") ? "page" : undefined}><Icon name="plus" /><span className="wide">New chat</span><span className="narrow">Chat</span></Link>
-      {items.map(([href, label, icon]) => <Link key={href} href={href} aria-current={active(href) ? "page" : undefined}><Icon name={icon} />{label}</Link>)}
+      {items.map(([href, label, icon]) => <Link key={href} href={href} className={href === "/context" ? "desktop-only" : undefined} aria-current={active(href) ? "page" : undefined}><Icon name={icon} />{label}</Link>)}
       {chats.length > 0 && <div className="nav-chats"><p className="soft small">Recent chats</p>
         {chats.map((c) => <Link key={c.id} href={`/c/${c.id}`} aria-current={path === `/c/${c.id}` ? "page" : undefined}><span>{c.title}</span></Link>)}</div>}
       <button onClick={toggleTheme}><Icon name="theme" />Light or dark</button>

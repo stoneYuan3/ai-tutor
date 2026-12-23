@@ -2,12 +2,11 @@
 // Run it, then in Settings choose "Other" with the address http://localhost:4010/v1 and the model "mock".
 import { createServer } from "node:http";
 import { chatgpt } from "./mock-chatgpt.mjs";
+import { supabase } from "./mock-supabase.mjs";
 
 const days = ["Sketch the API before any code", "Create the project and its first route", "Store notes in a database", "Validate what comes in", "Handle errors in one place", "Catch up and tidy", "Write tests that matter", "Add search", "Protect it with a login", "Ship it and write the README"];
-const plan = (n) => ({
-  title: "Build a small notes API", summary: "You'll design, build and deploy a REST API with a real database, tests and a login.", why: "Every day adds one working piece to the same project.",
-  days: Array.from({ length: n }, (_, i) => ({ title: days[i % days.length], objective: "By the end you have something running that you can show and explain." })),
-});
+const milestones = (n) => Array.from({ length: n }, (_, i) => ({ title: days[i % days.length], objective: "By the end you have something running that you can show and explain." }));
+const block = (kind, data) => `\n\n\`\`\`${kind}\n${JSON.stringify(data)}\n\`\`\``;
 const day = (phone) => ({
   intro: "A good API is decided on paper first. Today you make those decisions, then turn one of them into code.",
   tasks: [
@@ -28,18 +27,21 @@ async function answer(messages, model) {
   const text = messages.map((m) => (typeof m.content === "string" ? m.content : m.content.map((c) => c.text).join(""))).join("\n");
   await new Promise((r) => setTimeout(r, Number(process.env.MOCK_DELAY ?? 900)));
   let reply = "Before I answer: what have you tried so far?\n\nA small hint: look at what happens when the same request arrives **twice**.";
-  const count = text.match(/exactly (\d+) study days|Rewrite the (\d+) days/);
   const last = messages.at(-1).content;
   if (text.includes("<skill name=\"tutoring\">")) {
-    if (/easier|harder/i.test(last)) reply = 'I can lighten the days you haven\'t started.\n\n```change\n{"note": "Make the remaining days easier, with smaller steps"}\n```';
+    const ids = [...text.matchAll(/PLAN id (\w+): (.+?) \(/g)], minutes = Number(last.match(/(\d+) minutes/)?.[1] ?? 60);
+    if (/easier|harder/i.test(last)) { const id = (ids.find((m) => last.includes(m[2])) ?? ids[0])[1]; reply = `I'd slow it down and stop at three more days. Does that look right?${block("change", { plan: id, minutes: 45, milestones: milestones(3).map((m) => ({ ...m, title: `Gently: ${m.title}` })) })}`; }
     else if (/garble/i.test(last)) reply = "Here's a plan.\n\n```plan\n{\"goal\": \n```";
-    else if (/learn|topic|minutes/i.test(last)) reply = `Good choice. You'd build a small **notes API** and finish with something you can deploy.\n\nI've assumed weekdays. Tell me if that's wrong.\n\n\`\`\`plan\n${JSON.stringify({ goal: "Learn back-end basics by building and deploying a notes API", period_days: 14, minutes: Number(last.match(/(\d+) minutes/)?.[1] ?? 60), days: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].slice(0, /every day/.test(last) ? 7 : 5), learned: "Builds interfaces for a living" })}\n\`\`\``;
+    else if (/didn't come through|learn|topic|minutes|turn this/i.test(last)) {
+      const reading = /theory/i.test(last);
+      reply = `You'd ${reading ? "understand how databases think" : "build a small **notes API** and finish with something you can deploy"}. I've assumed weekdays.\n\nWhat would you change, or shall we go with it?${block("plan", { title: reading ? "Understand databases" : "Build a small notes API", summary: reading ? "You'll be able to explain indexes, joins and transactions." : "You'll design, build and deploy a REST API with a real database, tests and a login.", why: "It adds one working piece each day.", goal: last.slice(0, 300), focus: reading ? "learning" : "practical", minutes, days: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].slice(0, /every day/.test(last) ? 7 : 5), milestones: milestones(reading ? 4 : 10), learned: "Builds interfaces for a living" })}`;
+    }
+    else if (/what do you know/i.test(last)) reply = `Documents: ${[...text.matchAll(/<document name="(.+?)">\n(.{0,40})/g)].map((m) => `${m[1]} says ${m[2]}`).join("; ") || "none"}. Plans: ${ids.map((m) => m[2]).join(", ") || "none"}.`;
     else if (/long/i.test(last)) reply = "One more word. ".repeat(600);
     else if (/hello/i.test(last)) reply = `Hello! This is reply number ${++hellos}.`;
     return reply;
   }
   if (text.includes("single word: ready")) reply = "ready";
-  else if (count) reply = JSON.stringify(plan(Number(count[1] ?? count[2])));
   else if (text.includes("Prepare the to-do list")) reply = JSON.stringify(day(text.includes("only has a phone")));
   else if (text.includes("Review this the way")) reply = JSON.stringify(review(/404|idempotent/.test(text.split("<<<SUBMISSION")[1])));
   else if (text.includes("Write the lesson")) reply = lesson;
@@ -51,6 +53,7 @@ createServer(async (request, response) => {
   if (request.url === "/v1/models") return response.end(JSON.stringify({ data: [{ id: "mock" }, { id: "mock-invalid-json" }] }));
   let raw = "";
   for await (const chunk of request) raw += chunk;
+  if (await supabase(request, response, raw)) return;
   if (await chatgpt(request, response, raw, answer)) return;
   const { messages, stream, model } = JSON.parse(raw);
   const reply = await answer(messages, model);

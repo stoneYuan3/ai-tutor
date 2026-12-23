@@ -1,6 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { validSession } from "@/lib/crypto";
+import { accountsOn } from "@/lib/context";
+import { readSession } from "@/lib/crypto";
 import { isLocalHost } from "@/lib/local";
+
+const OPEN = new Set(["/login", "/signup", "/forgot", "/reset", "/auth/confirm", ...["login", "signup", "forgot", "reset", "logout"].map((a) => `/api/account/${a}`)]);
 
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -17,15 +20,20 @@ export function proxy(request: NextRequest) {
     if (!origin || !URL.canParse(origin) || new URL(origin).host !== host) return deny(403, "This request came from another site.");
   }
 
+  // OpenAI returns to 127.0.0.1, where the session cookie for localhost isn't sent. The route checks its own one-time secret.
+  if (pathname === "/auth/callback" && isLocalHost(host)) return NextResponse.next();
+  const signedIn = !!readSession(request.cookies.get("session")?.value);
+  const toLogin = () => (isApi ? deny(401, "Sign in again to continue.") : NextResponse.redirect(new URL("/login", request.url)));
+
+  // A quick check that the cookie is genuine. Each request then confirms the account itself before touching any data.
+  if (accountsOn()) return OPEN.has(pathname) || signedIn ? NextResponse.next() : toLogin();
+
   if (!process.env.APP_PASSWORD) {
     return isLocalHost(host) ? NextResponse.next() : deny(403, "Set APP_PASSWORD before opening this app from another device.");
   }
 
-  // OpenAI returns to 127.0.0.1, where the session cookie for localhost isn't sent. The route checks its own one-time secret.
-  if (pathname === "/auth/callback" && isLocalHost(host)) return NextResponse.next();
   if (pathname === "/login" || pathname === "/api/login") return NextResponse.next();
-  if (validSession(request.cookies.get("session")?.value)) return NextResponse.next();
-  return isApi ? deny(401, "Sign in again to continue.") : NextResponse.redirect(new URL("/login", request.url));
+  return signedIn ? NextResponse.next() : toLogin();
 }
 
 export const config = { matcher: ["/((?!_next/static|_next/image|icon|apple-icon|manifest.webmanifest|sw.js|favicon.ico).*)"] };

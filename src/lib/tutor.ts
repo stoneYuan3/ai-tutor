@@ -1,11 +1,14 @@
 import { z } from "zod";
 import { askJson, streamReply } from "./ai";
-import { getActivePlan, getDays, getSettings, getSkills, getTask, getTasks, type Day, type Draft, type Plan, type Resource, type Task } from "./data";
-import { query, tx } from "./db";
+import { getActivePlans, getDays, getSettings, getSkills, getTask, getTasks, schedulePlan, type Day, type Draft, type Focus, type Plan, type Resource, type Task } from "./data";
+import { query, tx, type Query } from "./db";
+import { readContext } from "./documents";
 import { UserError } from "./errors";
 import { readGitHub } from "./github";
 import { checkLink } from "./links";
-import { studyDates, today } from "./schedule";
+import type { PlanFile } from "./plan-file";
+import { MAX_DAYS, type ChangeProposal, type Milestone, type PlanProposal } from "./proposal";
+import { today } from "./schedule";
 
 const list = (items: string[]) => (items.length ? items.map((i) => `- ${i}`).join("\n") : "- none yet");
 const text = (max: number) => z.string().trim().min(1).transform((s) => s.slice(0, max));
@@ -31,80 +34,70 @@ RECENTLY COMPLETED TASKS, newest first
 ${list(recent.map((t) => `${t.title} (${t.kind})${t.feedback ? `: ${t.feedback.summary}` : t.reviewed ? "" : ": marked done without a review"}`))}`;
 }
 
-/* ---------- Planning ---------- */
+/* ---------- Plans ---------- */
 
-const outline = (count: number) => z.object({
-  title: text(90).describe("Short name for the plan, under 8 words"),
-  summary: text(500).describe("One or two sentences: what they will be able to do or will have built by the end"),
-  why: text(500).describe("One or two sentences: why this plan suits this learner now"),
-  days: z.array(z.object({
-    title: text(90).describe("The day's milestone, under 9 words"),
-    objective: text(400).describe("One sentence: what is finished or understood by the end of the day"),
-  })).length(count),
+async function addDays(q: Query, plan: string, first: number, days: Milestone[]) {
+  for (const [i, day] of days.entries()) await q(`insert into days (plan_id, position, title, objective) values ($1,$2,$3,$4)`, [plan, first + i, day.title, day.objective || day.title]);
+}
+
+/** Saves an approved overview exactly as it was shown. New plans start switched off. */
+export const savePlan = (p: PlanProposal, chat: string) => tx(async (q) => {
+  const [{ id }] = await q<{ id: string }>(
+    `insert into plans (title, summary, why, interest, focus, minutes_per_day, weekdays) values ($1,$2,$3,$4,$5,$6,$7::jsonb) returning id`,
+    [p.title, p.summary, p.why, p.goal, p.focus, p.minutes, JSON.stringify(p.weekdays)]);
+  await addDays(q, id, 0, p.milestones);
+  await q(`insert into plan_documents (plan_id, document_id) select $1::uuid, id from documents where chat_id = $2::uuid`, [id, chat]);
+  return id;
 });
 
-const PLAN_RULES = `- Prefer one real project that grows a little each day over disconnected exercises. Reading exists to serve the next piece of work.
-- Every day ends with something checkable.
-- Start from what they can already do and stretch one step beyond it. Never re-teach what the skills list shows they know.
-- Keep each day honest for the time available, including setup and debugging. Include a lighter catch-up or review day in plans longer than a week.`;
+/** A day is started once something in it has been worked on. Those are never rewritten. */
+export const startedDays = async (q: Query = query) => new Set((await q<{ day_id: string }>(
+  `select distinct day_id from tasks where done_at is not null or feedback is not null or draft <> '{}'::jsonb`)).map((r) => r.day_id));
 
-export type PlanInput = { interest: string; periodDays: number; minutes: number; weekdays: number[]; timezone: string };
+/** Applies an approved change: the days that haven't been started are replaced by the new ones. */
+export async function changePlan(id: string, p: ChangeProposal, chat: string) {
+  await tx(async (q) => {
+    const [plan] = await q<Plan>(`select * from plans where id = $1 for update`, [id]);
+    if (!plan) throw new UserError("That plan no longer exists.", 404);
+    const started = await startedDays(q);
+    const days = await q<Day>(`select * from days where plan_id = $1 order by position`, [id]);
+    const kept = days.filter((d) => d.completed_on || started.has(d.id));
+    for (const day of days) if (!kept.includes(day)) await q(`delete from days where id = $1`, [day.id]);
+    for (const [i, day] of kept.entries()) await q(`update days set position = $2 where id = $1`, [day.id, i]);
+    await addDays(q, id, kept.length, p.milestones.slice(0, MAX_DAYS));
+    await q(`update plans set title = $2, summary = $3, focus = $4, minutes_per_day = $5, weekdays = $6::jsonb, status = 'open' where id = $1`,
+      [id, p.title ?? plan.title, p.summary ?? plan.summary, p.focus ?? plan.focus, p.minutes ?? plan.minutes_per_day, JSON.stringify(p.weekdays ?? plan.weekdays)]);
+    await q(`insert into plan_documents (plan_id, document_id) select $1::uuid, id from documents where chat_id = $2::uuid on conflict do nothing`, [id, chat]);
+  });
+  await schedulePlan(id);
+}
 
-export async function createPlan(input: PlanInput) {
-  const now = today(input.timezone);
-  const dates = studyDates(now, input.periodDays, input.weekdays);
-  if (!dates.length) throw new UserError("There are no study days in that period. Pick more days of the week, or a longer period.");
-
-  const plan = await askJson(outline(dates.length), await teacher(), `${await learner()}
-
-TASK
-Design a learning plan with exactly ${dates.length} study days of ${input.minutes} minutes each.
-${input.interest
-  ? `The learner asked for: ${input.interest}`
-  : "The learner left the topic to you. Choose what would most increase their value as an engineer, given what they know and what they have already completed. Do not repeat a finished topic. Explain the choice in \"why\"."}
-
-${PLAN_RULES}`);
-
+/** Loads a plan file, with its progress if it has any. Links are checked again, since the file may be old. */
+export async function loadPlanFile(file: PlanFile) {
+  const links = [...new Set(file.days.flatMap((d) => d.tasks.flatMap((t) => t.resources.map((r) => r.url))))].slice(0, 60);
+  const checked = new Map(await Promise.all(links.map(async (url) => [url, await checkLink(url)] as const)));
   return tx(async (q) => {
-    await q(`update plans set status = 'ended' where status = 'active'`);
+    const complete = file.days.every((d) => d.completed_on);
     const [{ id }] = await q<{ id: string }>(
-      `insert into plans (title, summary, why, interest, minutes_per_day, weekdays) values ($1,$2,$3,$4,$5,$6::jsonb) returning id`,
-      [plan.title, plan.summary, plan.why, input.interest, input.minutes, JSON.stringify(input.weekdays)]);
-    for (const [i, day] of plan.days.entries())
-      await q(`insert into days (plan_id, position, date, title, objective) values ($1,$2,$3,$4,$5)`, [id, i, dates[i], day.title, day.objective]);
+      `insert into plans (title, summary, why, interest, focus, minutes_per_day, weekdays, status) values ($1,$2,$3,$4,$5,$6,$7::jsonb,$8) returning id`,
+      [file.title, file.summary, file.why, file.interest, file.focus, file.minutes_per_day, JSON.stringify(file.weekdays), complete ? "completed" : "open"]);
+    for (const [i, d] of file.days.entries()) {
+      const [day] = await q<{ id: string }>(`insert into days (plan_id, position, title, objective, intro, completed_on) values ($1,$2,$3,$4,$5,$6) returning id`, [id, i, d.title, d.objective, d.intro, d.completed_on]);
+      for (const [j, t] of d.tasks.entries())
+        await q(`insert into tasks (day_id, position, kind, device, title, minutes, brief, lesson_topic, lesson, resources, look_for, criteria, questions, feedback, reviewed, done_at)
+          values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11::jsonb,$12::jsonb,$13::jsonb,$14::jsonb,$15,$16::timestamptz)`,
+          [day.id, j, t.kind, t.device, t.title, t.minutes, t.brief, t.lesson_topic, t.lesson, JSON.stringify(t.resources.map((r) => ({ ...r, status: checked.get(r.url) ?? "unverified" }))), JSON.stringify(t.look_for),
+            JSON.stringify(t.criteria), JSON.stringify(t.questions), t.feedback ? JSON.stringify(t.feedback) : null, !!t.feedback, t.done || d.completed_on ? d.completed_on ?? new Date().toISOString() : null]);
+    }
     return id;
   });
 }
 
-/** Rewrites the days that haven't been started, following the learner's note. */
-export async function adjustPlan(note: string) {
-  const active = await getActivePlan();
-  if (!active) throw new UserError("There is no active plan to change.");
-  const started = new Set((await query<{ day_id: string }>(
-    `select distinct t.day_id from tasks t join days d on d.id = t.day_id where d.plan_id = $1 and (t.done_at is not null or t.feedback is not null)`, [active.plan.id])).map((r) => r.day_id));
-  const open = active.days.filter((d) => !d.completed_on && !started.has(d.id));
-  if (!open.length) throw new UserError("Every day in this plan has already been started. Create a new plan instead.");
-
-  const result = await askJson(outline(open.length), await teacher(), `${await learner()}
-
-CURRENT PLAN: ${active.plan.title}
-${active.plan.summary}
-${active.days.map((d) => `Day ${d.position + 1}${open.includes(d) ? " (can change)" : " (fixed)"}: ${d.title}. ${d.objective}`).join("\n")}
-
-The learner asked for this change: ${note}
-
-TASK
-Rewrite the ${open.length} days marked "can change", in order, so the plan follows the request and still builds on the fixed days. Each day is ${active.plan.minutes_per_day} minutes.
-${PLAN_RULES}`);
-
-  await tx(async (q) => {
-    await q(`update plans set title = $2, summary = $3, why = $4 where id = $1`, [active.plan.id, result.title, result.summary, result.why]);
-    for (const [i, day] of open.entries()) {
-      await q(`delete from tasks where day_id = $1`, [day.id]);
-      await q(`update days set title = $2, objective = $3, intro = '', prep_started_at = null where id = $1`, [day.id, result.days[i].title, result.days[i].objective]);
-    }
-  });
-}
+const FOCUS_RULES: Record<Focus, string> = {
+  practical: "This plan is mostly practical: spend at least three quarters of the time on build and practice tasks. Add reading only when the next piece of work needs it.",
+  balanced: "Balance reading with building or practice.",
+  learning: "This plan is mostly learning: spend most of the time on reading and explanations, with questions that check understanding. Keep hands-on work to short exercises.",
+};
 
 /* ---------- One day ---------- */
 
@@ -143,7 +136,11 @@ export async function prepareDay(dayId: string, phoneOnly = false) {
   try {
     const [plan] = await query<Plan>(`select * from plans where id = $1`, [day.plan_id]);
     const days = await getDays(plan.id);
+    const alongside = (await getActivePlans()).filter((a) => a.plan.id !== plan.id && a.current);
+    const documents = await readContext({ plan: plan.id });
     const detail = await askJson(dayDetail, await teacher(), `${await learner()}
+
+${documents}
 
 PLAN: ${plan.title}
 ${plan.summary}
@@ -151,7 +148,8 @@ ${days.map((d) => `Day ${d.position + 1}${d.id === day.id ? " (TODAY)" : d.compl
 
 TASK
 Prepare the to-do list for day ${day.position + 1}: "${day.title}". The tasks together must take about ${plan.minutes_per_day} minutes. Two to four tasks is usually right.
-${phoneOnly ? 'The learner only has a phone today. Every task must have device "any": reading, code reading, design questions or written practice that still moves this day\'s objective forward.\n' : ""}
+${FOCUS_RULES[plan.focus]}
+${alongside.length ? `They are also studying these today, so don't repeat them:\n${list(alongside.map((a) => `${a.plan.title}: ${a.current!.title}`))}\n` : ""}${phoneOnly ? 'The learner only has a phone today. Every task must have device "any": reading, code reading, design questions or written practice that still moves this day\'s objective forward.\n' : ""}
 - Teach mainly through excellent existing material: official documentation, MDN, well-known free books, respected engineering blogs. Only link to pages you are confident exist, and prefer stable top-level documentation pages over deep links. Name the exact section to read.
 - Say when a recommended book has to be bought, and offer a free alternative.
 - Use lesson_topic only to fill a gap no good source covers.
@@ -212,6 +210,8 @@ export async function chat(id: string, message: string) {
   const system = `${await teacher()}
 
 ${await learner()}
+
+${await readContext({ plan: plan.id })}
 
 ${describeTask(task, day, plan)}
 ${task.lesson ? `\nLESSON THEY ARE READING\n${task.lesson.slice(0, 12_000)}` : ""}
@@ -287,17 +287,17 @@ export async function completeTask(id: string, done = true) {
     await q(`update tasks set done_at = ${done ? "coalesce(done_at, now())" : "null"} where id = $1`, [task.id]);
     const [{ left }] = await q<{ left: number }>(`select count(*)::int as left from tasks where day_id = $1 and done_at is null`, [day.id]);
     await q(`update days set completed_on = $2 where id = $1`, [day.id, left ? null : day.completed_on ?? today(timezone)]);
-    if (plan.status === "ended") return;
     const [{ open }] = await q<{ open: number }>(`select count(*)::int as open from days where plan_id = $1 and completed_on is null`, [plan.id]);
-    if (!open) await q(`update plans set status = 'completed' where id = $1`, [plan.id]);
-    // Reopening the last task revives the plan, unless a newer one has taken its place.
-    else if (plan.status === "completed") await q(`update plans set status = 'active' where id = $1 and not exists (select 1 from plans where status = 'active')`, [plan.id]);
+    // A finished plan switches itself off. Reopening one of its tasks brings it back.
+    if (!open) await q(`update plans set status = 'completed', active = false where id = $1`, [plan.id]);
+    else if (plan.status === "completed") await q(`update plans set status = 'open', active = true where id = $1`, [plan.id]);
   });
+  if (!done) await schedulePlan(plan.id);
 }
 
+/** Brings a plan's next day forward to today. */
 export async function startDay(dayId: string) {
-  const active = await getActivePlan();
-  if (!active || active.next?.id !== dayId) throw new UserError("Finish the earlier days first.");
+  const active = (await getActivePlans()).find((a) => a.next?.id === dayId);
+  if (!active) throw new UserError("Finish the earlier days first.");
   await query(`update days set date = $2 where id = $1`, [dayId, active.now]);
 }
-

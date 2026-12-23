@@ -3,7 +3,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useState } from "react";
 
 async function fail(response: Response): Promise<never> {
-  if (response.status === 401 && !location.pathname.startsWith("/login")) location.href = "/login";
+  if (response.status === 401 && !/^\/(login|signup|forgot|reset)/.test(location.pathname)) location.href = "/login";
   const data = await response.json().catch(() => null);
   throw Object.assign(new Error(data?.error ?? "The app didn't respond properly. Try again."), { status: response.status });
 }

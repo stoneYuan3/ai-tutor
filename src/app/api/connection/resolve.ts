@@ -2,7 +2,7 @@ import { z } from "zod";
 import { decrypt } from "@/lib/crypto";
 import { query } from "@/lib/db";
 import { UserError } from "@/lib/errors";
-import { provider, type ProviderId } from "@/lib/providers";
+import { ownAddress, provider, type ProviderId } from "@/lib/providers";
 
 const body = z.object({ provider: z.string(), baseUrl: z.string().trim().max(500).default(""), apiKey: z.string().trim().max(1000).default("") });
 
@@ -11,7 +11,7 @@ export async function resolveConnection(json: unknown) {
   const input = body.parse(json);
   const info = provider(input.provider);
   if (!info) throw new UserError("Pick a provider from the list.");
-  const baseUrl = info.id === "chatgpt" ? info.baseUrl : input.baseUrl.replace(/\/+$/, "") || info.baseUrl;
+  const baseUrl = ownAddress(info.id) ? input.baseUrl.replace(/\/+$/, "") || info.baseUrl : info.baseUrl;
   if (!URL.canParse(baseUrl) || !/^https?:/.test(baseUrl)) throw new UserError("Enter the address of the service, starting with https://");
   const [saved] = await query(`select base_url, api_key from connections where provider = $1`, [info.id]);
   // A saved key is only ever sent back to the address it was saved for.

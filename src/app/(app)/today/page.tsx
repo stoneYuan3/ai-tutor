@@ -1,65 +1,29 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { kindLabel, Tick } from "@/components/bits";
-import { DayButton, PrepareDay } from "@/components/today";
-import { getActivePlan, getTasks, type Task } from "@/lib/data";
+import { Hours, TaskList } from "@/components/task-list";
+import { DayButton, PrepareDays } from "@/components/today";
+import { getToday } from "@/lib/data";
 import { formatDate } from "@/lib/schedule";
 
 export const metadata: Metadata = { title: "Today" };
-const sum = (tasks: Task[]) => tasks.reduce((n, t) => n + t.minutes, 0);
 
 export default async function Today() {
-  const active = await getActivePlan();
-
-  if (!active) return (
-    <div className="page stack wide">
-      <div className="stack"><h1>Nothing planned yet</h1><p className="soft">Say what you want to learn in chat. You'll get a small, checkable milestone for each study day.</p></div>
-      <div><Link className="btn primary" href="/">Plan something in chat</Link></div>
-    </div>
-  );
-
-  const { plan, days, current, next, finishedToday, now } = active;
-  const day = current ?? finishedToday;
-  if (!day) return (
-    <div className="page stack wide">
-      <div className="stack"><p className="soft">{formatDate(now, "long")}</p><h1>Nothing to study today</h1>
-        <p className="soft">Next is {next!.title}, on {formatDate(next!.date, "long")}.</p></div>
-      <DayButton id={next!.id} action="start" working="Moving it to today">Do it today instead</DayButton>
-    </div>
-  );
-
-  const tasks = await getTasks(day.id);
-  const done = tasks.filter((t) => t.done_at);
-  const following = tasks.find((t) => !t.done_at);
-  return (
-    <div className="page stack wide">
-      <header className="stack">
-        <p className="soft">{formatDate(now, "long")}, day {day.position + 1} of {days.length} in <Link href="/plan">{plan.title}</Link></p>
-        <h1>{day.title}</h1>
-        <p className="soft">{day.intro || day.objective}</p>
-      </header>
-
-      {!tasks.length ? <PrepareDay id={day.id} /> : <>
-        <div className="stack tight">
-          <div className="hour" aria-hidden>{tasks.map((t) => <span key={t.id} className={t.done_at ? "done" : ""} style={{ flexGrow: t.minutes }} />)}</div>
-          <p className="soft small">{done.length === tasks.length ? `All ${sum(tasks)} minutes done` : `${sum(done)} of ${sum(tasks)} minutes done`}</p>
-        </div>
-        <ul className="list">{tasks.map((t) => (
-          <li key={t.id}><Link className={`task${t.done_at ? " done" : ""}`} href={`/task/${t.id}`}>
-            <Tick done={!!t.done_at} now={t === following} />
-            <span><span className="task-title">{t.title}</span><br />
-              <span className="soft small">{kindLabel[t.kind]}{t.device === "laptop" ? ", needs your laptop" : ""}{!t.done_at && t.feedback ? ", changes suggested" : ""}</span></span>
-            <span className="soft small">{t.minutes} min</span>
-          </Link></li>
-        ))}</ul>
-        {current && !tasks.some((t) => t.done_at || t.feedback) && tasks.some((t) => t.device === "laptop") &&
-          <DayButton id={day.id} action="phone" working="Finding tasks that work on a phone">Away from your laptop? Swap for phone tasks</DayButton>}
-        {!current && next && <div className="stack">
-          <h2>That's today's work finished</h2>
-          <p className="soft">Next is {next.title}, on {formatDate(next.date, "long")}.</p>
-          <DayButton id={next.id} action="start" working="Moving it to today">Keep going today</DayButton>
-        </div>}
-      </>}
-    </div>
-  );
+  const { items, later, now } = await getToday();
+  const waiting = items.filter((i) => !i.tasks.length).map((i) => i.day.id);
+  return <div className="page stack wide">
+    <header className="stack"><p className="soft">{formatDate(now, "long")}</p>
+      <h1>{!items.length ? (later.length ? "Nothing to study today" : "No plan is switched on") : items.length === 1 ? items[0].day.title : "Today"}</h1>
+      <Hours items={items} /></header>
+    {!items.length && !later.length && <div className="stack"><p className="soft">Switch on a plan, or tell your tutor what you want to learn.</p><div className="row"><Link className="btn primary" href="/plans">See my plans</Link><Link className="btn" href="/">Plan something in chat</Link></div></div>}
+    {items.map((i) => <section key={i.plan.id} className="stack">
+      <div className="stack tight">{items.length > 1 && <h2>{i.day.title}</h2>}<p className="soft small"><Link href={`/plans/${i.plan.id}`}>{i.plan.title}</Link>, day {i.day.number} of {i.total}</p><p className="soft">{i.day.about}</p></div>
+      {i.tasks.length > 0 && <TaskList tasks={i.tasks} />}
+      {!i.finished && !i.tasks.some((t) => t.done_at || t.feedback) && i.tasks.some((t) => t.device === "laptop") &&
+        <DayButton id={i.day.id} action="phone" working="Finding tasks that work on a phone">Away from your laptop? Swap for phone tasks</DayButton>}
+      {i.next && <div className="stack"><p className="soft">Finished for today. Next is {i.next.title}, on {formatDate(i.next.date, "long")}.</p><DayButton id={i.next.id} action="start" working="Moving it to today">Keep going today</DayButton></div>}
+      {i.finished && !i.next && <p className="soft">That was the last day of this plan.</p>}
+    </section>)}
+    {waiting.length > 0 && <PrepareDays key={waiting.join()} ids={waiting} auto />}
+    {later.map((l) => <div key={l.id} className="stack tight"><p className="soft">{l.plan} continues with {l.title} on {formatDate(l.date, "long")}.</p><DayButton id={l.id} action="start" working="Moving it to today">Do it today instead</DayButton></div>)}
+  </div>;
 }

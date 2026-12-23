@@ -45,7 +45,7 @@ function ChatGPTSignIn({ state }: { state: ChatGPT }) {
     <Problem>{error || note || RESULTS[state.result ?? ""]}</Problem>
     {state.local ? <div className="row"><button className="btn primary" disabled={busy} onClick={() => go(false)}>Sign in with ChatGPT</button>
       {state.known && <button className="link" disabled={busy} onClick={() => go(true)}>Use a different account</button>}</div>
-      : <p>You can only sign in on the laptop that runs the app. If both use the same database, the sign-in then works here too.</p>}
+      : <p>ChatGPT sign-in only works on the computer that runs the app. Once signed in there, it also works here if both use the same database. Otherwise, pick another provider and use an API key.</p>}
   </div>;
 }
 
@@ -63,7 +63,7 @@ function Connection({ id, saved, active, hasPlan }: { id: ProviderId; saved?: Sa
     {(id === "custom" || id === "ollama") && <div className="field"><label htmlFor="url">Address</label><input id="url" type="url" required value={form.baseUrl} onChange={(e) => set({ ...form, baseUrl: e.target.value })} placeholder="https://api.example.com/v1" /></div>}
     {info.key !== "none" && <div className="field"><label htmlFor="key">API key{info.key === "optional" ? " (if it needs one)" : ""}</label>
       <input id="key" type="password" autoComplete="off" value={form.apiKey} onChange={(e) => set({ ...form, apiKey: e.target.value })} placeholder={saved?.has_key ? "Saved. Paste a new one to replace it" : ""} />
-      <p className="soft small">Stored encrypted, and only sent to this provider.{info.keyUrl && <> <a href={info.keyUrl} target="_blank" rel="noreferrer">Get a key</a></>}</p></div>}
+      <p className="soft small">Stored encrypted, and only sent to this provider. You pay the provider for what you use.{info.keyUrl && <> <a href={info.keyUrl} target="_blank" rel="noreferrer">Get a key</a></>}</p></div>}
     <div className="field"><label htmlFor="model">Model</label>
       {plan ? <select id="model" required disabled={!models.length} value={form.model} onChange={(e) => set({ ...form, model: e.target.value })}>
         <option value="">{list.busy ? "Loading your plan's models" : "Choose a model"}</option>
