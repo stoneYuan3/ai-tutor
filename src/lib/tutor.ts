@@ -20,10 +20,11 @@ Write to the learner as "you", in ${language || "English"}, using plain words an
 }
 
 export async function learner() {
+  const { name } = await getSettings();
   const skills = await getSkills();
   const recent = await query<{ title: string; kind: string; feedback: any; reviewed: boolean }>(
     `select title, kind, feedback, reviewed from tasks where done_at is not null order by done_at desc limit 25`);
-  return `SKILLS SEEN IN THEIR WORK (1 introduced, 2 practised, 3 comfortable, 4 solid)
+  return `${name ? `Their name is ${name}. Use it rarely.\n\n` : ""}SKILLS SEEN IN THEIR WORK (1 introduced, 2 practised, 3 comfortable, 4 solid)
 ${list(skills.slice(0, 60).map((s) => `${s.name}: ${s.level}. ${s.evidence.at(-1)?.note ?? ""}`))}
 
 RECENTLY COMPLETED TASKS, newest first

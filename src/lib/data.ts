@@ -1,4 +1,5 @@
-import { query, tx } from "./db";
+import { accountsOn, currentUser } from "./context";
+import { query, system, tx } from "./db";
 import { addDays, nextStudyDates, rollForward, today } from "./schedule";
 
 export type Resource = { title: string; url: string; section: string; why: string; status: "ok" | "unverified" | "dead" };
@@ -15,7 +16,7 @@ export type Focus = "practical" | "balanced" | "learning";
 export type Plan = { id: string; title: string; summary: string; why: string; interest: string; focus: Focus; minutes_per_day: number; weekdays: number[]; active: boolean; status: "open" | "completed"; created_at: string };
 export type Skill = { id: string; name: string; level: number; evidence: { note: string; date: string }[]; updated_at: string };
 export type Settings = {
-  instructions: string; language: string; timezone: string; minutes_per_day: number; weekdays: number[]; reminder_time: string; reminder_on: boolean;
+  name: string; instructions: string; language: string; timezone: string; minutes_per_day: number; weekdays: number[]; reminder_time: string; reminder_on: boolean;
   last_reminder: string; active_provider: string | null; github_token: string | null;
 };
 
@@ -23,6 +24,12 @@ export const LEVELS = ["Introduced", "Practised", "Comfortable", "Solid"];
 export { FOCUS } from "./labels";
 
 export const getSettings = async () => (await query<Settings>(`select * from settings`))[0];
+/** Who is signed in, for the sidebar and the profile page. There is no email without accounts. */
+export async function getProfile() {
+  const { name } = await getSettings();
+  const [account] = accountsOn() ? await system.query<{ email: string; created_at: string }>(`select email, created_at from accounts where id = $1`, [await currentUser()]) : [];
+  return { name, email: account?.email, since: account?.created_at, canSignOut: !!account || !!process.env.APP_PASSWORD };
+}
 export const getSkills = () => query<Skill>(`select * from skills order by level desc, updated_at desc`);
 export const getTasks = (dayId: string) => query<Task>(`select * from tasks where day_id = $1 order by position`, [dayId]);
 export const getDays = (planId: string) => query<Day>(`select * from days where plan_id = $1 order by position`, [planId]);

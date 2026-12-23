@@ -36,7 +36,11 @@ svg { display: block; flex: none; }
 .nav a, .nav button { display: flex; align-items: center; gap: .75rem; min-height: 2.5rem; padding: 0 .75rem; border: 0; border-radius: .5rem; background: none; color: var(--soft); text-decoration: none; cursor: pointer; }
 .nav a:hover, .nav button:hover { color: var(--ink); background: var(--raise); }
 .nav a[aria-current] { color: var(--ink); font-weight: 600; } .nav a[aria-current] svg { color: var(--accent); }
-.nav button { margin-top: auto; }
+.user { position: relative; margin-top: auto; padding-top: .75rem; } .user button { width: 100%; }
+.nav .user-button { min-height: 3rem; padding: 0 .5rem; color: var(--ink); } .user-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.avatar { display: grid; place-items: center; flex: none; width: 2rem; height: 2rem; border-radius: 50%; background: var(--tint); color: var(--accent); font-weight: 600; font-size: .9375rem; }
+.user-menu { position: absolute; z-index: 15; bottom: calc(100% - .25rem); left: 0; width: 100%; padding: .375rem; border: 1px solid var(--line); border-radius: .75rem; background: var(--bg); box-shadow: 0 8px 28px rgb(0 0 0 / .14); } .user-menu > p { padding: .5rem .75rem; overflow: hidden; text-overflow: ellipsis; }
+.narrow-field { max-width: 22rem; } .phone-only { display: none; } .profile-row { align-items: center; gap: .875rem; padding: 1rem; border: 1px solid var(--line); border-radius: .75rem; text-decoration: none; }
 .page { width: 100%; max-width: 46rem; margin: 0 auto; padding: 4rem 2rem 6rem; }
 .page.split { max-width: 78rem; padding: 0; margin: 0; display: grid; grid-template-columns: minmax(0, 1fr) 24rem; max-width: none; }
 .main-col { width: 100%; max-width: 46rem; margin: 0 auto; padding: 3rem 2rem 6rem; }
@@ -175,7 +179,8 @@ summary { cursor: pointer; color: var(--soft); } details[open] summary { margin-
   .nav { position: fixed; inset: auto 0 0; z-index: 8; height: auto; padding: .25rem .5rem calc(.25rem + env(safe-area-inset-bottom)); flex-direction: row; justify-content: space-around; border: 0; border-top: 1px solid var(--line); background: var(--bg); }
   .context-box { padding: 1.125rem; } .tiles { grid-template-columns: 1fr 1fr; }
   .plan-row { grid-template-columns: minmax(0, 1fr); gap: .75rem; } .plan-side { grid-auto-flow: row; } .overview { padding: 1.125rem; } .thread.home { padding-top: 1.5rem; } .home + .dock .starters { display: none; }
-  .brand, .nav button, .nav-chats, .nav .desktop-only, .nav .wide { display: none; } .nav .narrow { display: inline; } .nav .new-chat { margin: 0; border: 0; color: var(--soft); } .nav .new-chat[aria-current] { color: var(--ink); }
+  .phone-only { display: flex; }
+  .brand, .nav .user, .nav-chats, .nav .desktop-only, .nav .wide { display: none; } .nav .narrow { display: inline; } .nav .new-chat { margin: 0; border: 0; color: var(--soft); } .nav .new-chat[aria-current] { color: var(--ink); }
   .chat { padding: 0 1.25rem; min-height: calc(100dvh - 3.75rem - env(safe-area-inset-bottom)); margin-bottom: calc(3.75rem + env(safe-area-inset-bottom)); } .dock { bottom: calc(3.75rem + env(safe-area-inset-bottom)); padding-bottom: .75rem; } .recent-inline { display: grid; }
   .nav a { flex: 1; flex-direction: column; justify-content: center; gap: .125rem; min-height: 3.25rem; padding: 0; font-size: .75rem; }
   .page, .main-col { padding: 2rem 1.25rem 8rem; }

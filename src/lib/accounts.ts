@@ -151,12 +151,30 @@ export async function resetPassword(request: Request, password: string) {
 
 export const signOutEverywhere = (id: string) => system.query(`update accounts set epoch = epoch + 1 where id = $1`, [id]);
 
-/** Removes the account and everything in it. Asks for the password again first. */
-export async function deleteAccount(request: Request, id: string, password: string) {
+/** Changes the password of someone who is signed in. Their other devices are signed out. */
+export async function changePassword(request: Request, id: string, current: string, password: string) {
+  if (password.length < 10) throw new UserError("Use at least 10 characters for your new password.");
+  const session = await checkPassword(id, current, "Your current password isn't right.");
+  const reply = await supabase("user", { password }, { method: "PUT", token: session.access_token });
+  if (!reply.ok) throw problem(reply);
+  await signOutEverywhere(id);
+  await open(request, session.user);
+}
+
+/** Asks Supabase whether this really is the person's password. */
+async function checkPassword(id: string, password: string, message: string) {
   const [account] = await system.query<{ email: string }>(`select email from accounts where id = $1`, [id]);
   const record = await limit("login", [`email:${account.email.toLowerCase()}`], 10, 15);
   const reply = await supabase("token?grant_type=password", { email: account.email, password });
-  if (!reply.ok || reply.data.user?.id !== id) { await record(); throw new UserError("That password isn't right."); }
+  if (reply.ok && reply.data.user?.id === id) return reply.data as { access_token: string; user: SupabaseUser };
+  if (!reply.ok && reply.data?.error_code !== "invalid_credentials") throw problem(reply);
+  await record();
+  throw new UserError(message);
+}
+
+/** Removes the account and everything in it. Asks for the password again first. */
+export async function deleteAccount(id: string, password: string) {
+  await checkPassword(id, password, "That password isn't right.");
   await system.tx(async (q) => {
     await q(`delete from accounts where id = $1`, [id]);
     const [{ found }] = await q(`select to_regclass('auth.users') is not null as found`);

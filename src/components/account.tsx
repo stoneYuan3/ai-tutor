@@ -38,16 +38,41 @@ export function AccountForm({ mode, note, invite }: { mode: Mode; note?: string;
   </form></main>;
 }
 
-export function AccountSettings({ email }: { email: string }) {
+export const signOut = async (everywhere = false) => { await send("POST", "/api/account/logout", { everywhere }); location.href = "/login"; };
+
+export function NameForm({ name, email, since }: { name: string; email?: string; since?: string }) {
+  const [value, setValue] = useState(name);
+  const [saved, setSaved] = useState(false);
+  const { busy, error, run } = useAction();
+  return <form className="stack" onSubmit={async (e) => { e.preventDefault(); setSaved(await run(() => send("PATCH", "/api/settings", { name: value }))); }}>
+    <div className="field narrow-field"><label htmlFor="name">Name</label><input id="name" autoComplete="name" maxLength={80} value={value} onChange={(e) => { setValue(e.target.value); setSaved(false); }} placeholder="What should your tutor call you?" /></div>
+    {email && <div className="stack tight"><p style={{ fontWeight: 550 }}>Email</p><p>{email}</p>{since && <p className="soft small">Member since {since}</p>}</div>}
+    <Problem>{error}</Problem><div className="row"><button className="btn" disabled={busy || value.trim() === name}>Save name</button><span className="soft" role="status">{saved ? "Saved" : ""}</span></div>
+  </form>;
+}
+
+export function PasswordForm() {
+  const empty = { current: "", password: "" };
+  const [form, set] = useState(empty);
+  const [saved, setSaved] = useState(false);
+  const { busy, error, run } = useAction();
+  return <form className="stack" onSubmit={async (e) => { e.preventDefault(); if (await run(() => send("POST", "/api/account/password", form))) { set(empty); setSaved(true); } }}>
+    <h2>Change password</h2>
+    <div className="field narrow-field"><label htmlFor="current">Current password</label><input id="current" type="password" required autoComplete="current-password" value={form.current} onChange={(e) => { set({ ...form, current: e.target.value }); setSaved(false); }} /></div>
+    <div className="field narrow-field"><label htmlFor="new-password">New password</label><input id="new-password" type="password" required minLength={10} autoComplete="new-password" aria-describedby="new-password-help" value={form.password} onChange={(e) => { set({ ...form, password: e.target.value }); setSaved(false); }} /><p className="soft small" id="new-password-help">At least 10 characters. Your other devices will be signed out.</p></div>
+    <Problem>{error}</Problem><div className="row"><button className="btn" disabled={busy}>Change password</button><span className="soft" role="status">{saved ? "Password changed" : ""}</span></div>
+  </form>;
+}
+
+export function SessionTools({ accounts }: { accounts: boolean }) {
   const [sure, setSure] = useState(false);
   const [password, setPassword] = useState("");
   const { busy, error, run } = useAction();
-  const leave = (action: "logout" | "delete", body: object) => run(async () => { await send("POST", `/api/account/${action}`, body); location.href = "/login"; }, false);
-  return <section className="stack"><h2>Account</h2><p>Signed in as {email}.</p>
-    <div className="row"><button className="btn" disabled={busy} onClick={() => leave("logout", {})}>Sign out</button><button className="link" disabled={busy} onClick={() => leave("logout", { everywhere: true })}>Sign out on all devices</button></div>
-    {!sure ? <div><button className="link" onClick={() => setSure(true)}>Delete my account</button></div>
-      : <form className="stack" onSubmit={(e) => { e.preventDefault(); leave("delete", { password }); }}><p>This deletes your account, plans, chats, context and saved keys for good. Export any plans you want to keep first.</p>
-        <div className="field" style={{ maxWidth: "20rem" }}><label htmlFor="confirm-password">Your password</label><input id="confirm-password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></div>
-        <div className="row"><button className="btn" disabled={busy}>Delete account</button><button type="button" className="link" onClick={() => setSure(false)}>Cancel</button></div></form>}
+  return <section className="stack"><h2>Sign out</h2>
+    <div className="row"><button className="btn" disabled={busy} onClick={() => run(() => signOut(), false)}>Sign out</button>{accounts && <button className="link" disabled={busy} onClick={() => run(() => signOut(true), false)}>Sign out on all devices</button>}</div>
+    {accounts && (!sure ? <div><button className="link" onClick={() => setSure(true)}>Delete my account</button></div>
+      : <form className="stack" onSubmit={(e) => { e.preventDefault(); run(async () => { await send("POST", "/api/account/delete", { password }); location.href = "/login"; }, false); }}><p>This deletes your account, plans, chats, context and saved keys for good. Export any plans you want to keep first.</p>
+        <div className="field narrow-field"><label htmlFor="confirm-password">Your password</label><input id="confirm-password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></div>
+        <div className="row"><button className="btn" disabled={busy}>Delete account</button><button type="button" className="link" onClick={() => setSure(false)}>Cancel</button></div></form>)}
     <Problem>{error}</Problem></section>;
 }

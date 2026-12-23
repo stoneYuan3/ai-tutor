@@ -214,5 +214,7 @@ insert into documents (user_id, name, content, everywhere) select user_id, 'Abou
 alter table settings drop column about;
 `;
 
-export const MIGRATIONS = [baseline, accountsAndPlans, aboutAsContext];
+const names = `alter table settings add column name text not null default '';`;
+
+export const MIGRATIONS = [baseline, accountsAndPlans, aboutAsContext, names];
 export { LOCAL_USER };

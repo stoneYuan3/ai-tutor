@@ -23,7 +23,7 @@ Open <http://localhost:3000>, connect an AI model, and start chatting. There is 
 
 ## Context
 
-Attach Markdown, text, code or PDF files to a chat, or paste text. Long pastes become attachments. An attachment is used in its chat and in plans made there. What goes in **About you**, in Settings or on the Context page, is used in every chat and plan: add files or notes, and open any item to edit it. Things the tutor learns when you approve a plan are kept there too, in one item you can correct. Files are read in your browser and only their text is saved, up to 100,000 characters each. Scanned PDFs have no text to read.
+Attach Markdown, text, code or PDF files to a chat, or paste text. Long pastes become attachments. An attachment is used in its chat and in plans made there. What goes in **About you**, on your Profile or the Context page, is used in every chat and plan: add files or notes, and open any item to edit it. Things the tutor learns when you approve a plan are kept there too, in one item you can correct. Files are read in your browser and only their text is saved, up to 100,000 characters each. Scanned PDFs have no text to read.
 
 ## AI models
 
