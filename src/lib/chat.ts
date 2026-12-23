@@ -4,6 +4,7 @@ import { FOCUS, getActivePlans, getChanges, getPlans, getSettings, getTasks, isI
 import { query, tx } from "./db";
 import { addNote, readContext } from "./documents";
 import { UserError } from "./errors";
+import { githubAccess, lookUp } from "./github";
 import { dayNames, describeDays, parseReply, type Action } from "./proposal";
 import { formatDate, today } from "./schedule";
 import { loadSkills } from "./skills";
@@ -48,7 +49,7 @@ ${settings.language && settings.language !== "English" ? `Reply in ${settings.la
 ${settings.instructions ? `\nTHEIR INSTRUCTIONS FOR EVERY CHAT\n${settings.instructions}\n` : ""}
 You have skills. Follow one only when it fits what they're asking; otherwise ignore it.
 
-${await loadSkills({ minutes: String(settings.minutes_per_day), days: dayNames(settings.weekdays).join(", ") })}
+${await loadSkills({ minutes: String(settings.minutes_per_day), days: dayNames(settings.weekdays).join(", "), access: await githubAccess() })}
 
 Background you may draw on when it's relevant. Don't recite it.
 
@@ -89,7 +90,7 @@ export async function reply(chatId: string | undefined, message: string, replace
     });
     // A reply that was cut short does nothing, since they may have stopped it on purpose.
     if (complete) await carryOut(id, timezone).catch((error) => console.error("[chat] actions failed", error));
-  }, disconnected);
+  }, disconnected, lookUp);
   response.headers.set("X-Chat-Id", id);
   return response;
 }

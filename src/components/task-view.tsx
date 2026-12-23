@@ -3,8 +3,9 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { Draft, Task } from "@/lib/data";
-import { Icon, Inline, kindLabel, Problem, Waiting } from "./bits";
+import { Icon, Inline, kindLabel, Looked, Problem, Waiting } from "./bits";
 import { send, stream, useAction } from "./client";
+import { parseReply } from "@/lib/proposal";
 import { Prose } from "./prose";
 
 type Message = { role: string; content: string };
@@ -134,7 +135,7 @@ function Submit({ task }: { task: Task }) {
     {task.done_at && <div className="row"><p>This task is done.</p><button className="link" disabled={busy} onClick={() => mark(false)}>Reopen it</button><Link className="btn" href="/today">Back to today</Link></div>}
     {!task.done_at && <form className="stack" onSubmit={(e) => { e.preventDefault(); submit(); }}>
       <h2>{f ? "Submit again" : hands ? "Submit your work" : "Check your understanding"}</h2>
-      {hands && <><div className="field"><label htmlFor="link">GitHub link</label><p className="soft small" id="link-help">A pull request, commit, branch, file or repository.</p>
+      {hands && <><div className="field"><label htmlFor="link">GitHub link</label><p className="soft small" id="link-help">A repository or branch to review its files as they are now, or a pull request, commit or file.</p>
           <input id="link" type="url" aria-describedby="link-help" value={draft.link} onChange={(e) => setDraft({ ...draft, link: e.target.value })} placeholder="https://github.com/…" /></div></>}
       {(hands || !task.questions.length) && <div className="field"><label htmlFor="work">{hands ? "Code or notes" : "What did you take away from this?"}</label>
           <textarea id="work" className={hands ? "code-input" : ""} value={draft.work} onChange={(e) => setDraft({ ...draft, work: e.target.value })} placeholder={hands ? "Paste code here if it isn't on GitHub, or explain a decision you made" : ""} /></div>}
@@ -144,6 +145,11 @@ function Submit({ task }: { task: Task }) {
       {busy ? <Waiting>Your tutor is reading your work</Waiting> : <div className="row"><button className="btn primary">Get feedback</button><button type="button" className="link" onClick={() => mark(true)}>Mark done without feedback</button></div>}
     </form>}
   </section>;
+}
+
+function Answer({ content, live }: { content: string; live: boolean }) {
+  const { text, looked, looking } = parseReply(content);
+  return <div className="stack">{!live && !looking && <Looked at={looked} />}{text && <Prose compact>{text}</Prose>}{live && looking && <Looked at={looked} busy />}</div>;
 }
 
 function Ask({ id, initial, open, close, draft, setDraft }: { id: string; initial: Message[]; open: boolean; close: () => void; draft: string; setDraft: (d: string) => void }) {
@@ -165,8 +171,8 @@ function Ask({ id, initial, open, close, draft, setDraft }: { id: string; initia
   return <aside className={`ask${open ? " open" : ""}`} aria-label="Ask your tutor">
     <header><h2>Ask your tutor</h2><button type="button" className="icon-btn ask-close" onClick={close} title="Close" aria-label="Close"><Icon name="close" /></button></header>
     <div className="talk" ref={end} aria-live="polite">
-      {!messages.length && <p className="soft">Stuck, or curious? You'll get a hint first. Select any text on the page to ask about it.</p>}
-      {messages.map((m, i) => (m.role === "user" ? <p className="you" key={i}>{m.content}</p> : <Prose compact key={i}>{m.content}</Prose>))}
+      {!messages.length && <p className="soft">Stuck, or curious? You'll get a hint first. Select any text on the page to ask about it. I can also read your code on GitHub.</p>}
+      {messages.map((m, i) => (m.role === "user" ? <p className="you" key={i}>{m.content}</p> : <Answer key={i} content={m.content} live={busy && i === messages.length - 1} />))}
       {busy && messages.at(-1)?.role === "user" && <Waiting>Thinking</Waiting>}
     </div>
     <form onSubmit={(e) => { e.preventDefault(); ask(); }}>

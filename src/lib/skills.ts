@@ -5,9 +5,9 @@ import path from "node:path";
  * Skills are instructions the chat follows when they fit, kept as skills/<name>/SKILL.md.
  * Edit one to change how the assistant works, or add a folder to teach it something new.
  */
-export async function loadSkills(values: Record<string, string>) {
+export async function loadSkills(values: Record<string, string>, only?: string) {
   const root = path.join(/* turbopackIgnore: true */ process.cwd(), "skills");
-  const names = (await readdir(root, { withFileTypes: true }).catch(() => [])).filter((e) => e.isDirectory()).map((e) => e.name).sort();
+  const names = (await readdir(root, { withFileTypes: true }).catch(() => [])).filter((e) => e.isDirectory() && (!only || e.name === only)).map((e) => e.name).sort();
   const skills = await Promise.all(names.map(async (name) => {
     const file = await readFile(path.join(root, name, "SKILL.md"), "utf8").catch(() => "");
     const [, header = "", body = file] = file.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/) ?? [];

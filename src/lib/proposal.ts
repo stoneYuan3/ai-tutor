@@ -1,4 +1,5 @@
 import type { Focus } from "./data";
+import { describeRequest, readJsonList, readRequests } from "./github-request";
 
 /**
  * How the tutor shows an overview for approval. It ends its message with a fenced block, "plan" for a new plan
@@ -47,30 +48,30 @@ function readAction(data: any): Action | undefined {
 
 /** Reads one action, a list of them, or one on each line. Nothing is done unless all of it makes sense. */
 function readActions(body: string): Action[] | undefined {
-  let data: any;
-  try { data = JSON.parse(body); } catch {
-    try { data = body.split("\n").filter((line) => line.trim()).map((line) => JSON.parse(line)); } catch { return; }
-  }
-  const actions = (Array.isArray(data) ? data : [data]).map(readAction);
-  return actions.length && actions.length <= MAX_ACTIONS && actions.every((a) => a) ? (actions as Action[]) : undefined;
+  const actions = readJsonList(body)?.map(readAction);
+  return actions?.length && actions.length <= MAX_ACTIONS && actions.every((a) => a) ? (actions as Action[]) : undefined;
 }
 
-const BLOCK = /```(plan|change|action)[ \t]*\r?\n([\s\S]*?)(?:\n[ \t]*```|$)/g;
+const BLOCK = /```(plan|change|action|github)[ \t]*\r?\n([\s\S]*?)(?:\n[ \t]*```|$)/g;
 
 /** Splits a reply into the words to show, what it proposes and what it does. Works on half-finished replies too. */
-export function parseReply(reply: string): { text: string; proposal?: Proposal; actions?: Action[] | "unreadable" } {
+export function parseReply(reply: string): { text: string; proposal?: Proposal; actions?: Action[] | "unreadable"; looked?: string[]; looking?: boolean } {
   const visible = reply.replace(/<think>[\s\S]*?(<\/think>|$)/g, "");
   const blocks = [...visible.matchAll(BLOCK)];
   const rest = visible.replace(BLOCK, "");
   // While a reply streams in, hold back an opening fence until it's clear what it is.
-  const opening = rest.match(/(^|\n)`{1,3}(p|pl|pla|plan|c|ch|cha|chan|chang|change|a|ac|act|acti|actio|action)?\s*$/);
+  const opening = rest.match(/(^|\n)`{1,3}(p|pl|pla|plan|c|ch|cha|chan|chang|change|a|ac|act|acti|actio|action|g|gi|git|gith|githu|github)?\s*$/);
   const insideCode = opening && (rest.slice(0, opening.index).match(/```/g)?.length ?? 0) % 2 === 1;
   const text = (opening && !insideCode ? rest.slice(0, opening.index) : rest).trim();
-  const overview = blocks.find((b) => b[1] !== "action");
+  const overview = blocks.find((b) => b[1] === "plan" || b[1] === "change");
   const doing = blocks.filter((b) => b[1] === "action").map((b) => readActions(b[2]));
+  const looks = blocks.filter((b) => b[1] === "github");
+  const end = looks.at(-1);
   return {
     text, ...(overview ? { proposal: readProposal(overview[1], overview[2]) } : {}),
     ...(doing.length ? { actions: doing.every((d) => d) ? doing.flatMap((d) => d!) : "unreadable" as const } : {}),
+    // What it opened on GitHub, and whether it has yet to say anything about the last of it.
+    ...(end ? { looked: [...new Set(looks.flatMap((b) => readRequests(b[2])?.flatMap(describeRequest) ?? []))], looking: !visible.slice(end.index + end[0].length).trim() } : {}),
   };
 }
 

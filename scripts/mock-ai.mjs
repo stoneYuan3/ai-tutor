@@ -28,6 +28,8 @@ async function answer(messages, model) {
   await new Promise((r) => setTimeout(r, Number(process.env.MOCK_DELAY ?? 900)));
   let reply = "Before I answer: what have you tried so far?\n\nA small hint: look at what happens when the same request arrives **twice**.";
   const last = messages.at(-1).content;
+  if (last.startsWith("FROM GITHUB")) return `I read it. ${last.includes("package.json") ? "It has a package.json" : "Nothing useful"}${last.includes("Couldn't") ? ", but something couldn't be read" : ""}. ${last.includes("FILES\n") ? block("github", { repo: "stoneYuan3/ai-tutor", read: ["package.json", "no/such-file.ts"] }) : "That's **all** I needed."}`;
+  if (/my repo/i.test(last)) return `Let me look.${block("github", { repo: "stoneYuan3/ai-tutor" })}\n\nI made this sentence up without reading anything.`;
   if (text.includes("<skill name=\"tutoring\">")) {
     const ids = [...text.matchAll(/PLAN id (\w+): (.+?) \(/g)], minutes = Number(last.match(/(\d+) minutes/)?.[1] ?? 60);
     const named = (ids.find((m) => last.includes(m[2])) ?? ids[0])?.[1];

@@ -76,7 +76,8 @@ How the chat teaches is written in plain language in `skills/tutoring/SKILL.md`.
 - **Plans** are outlines. Each day's tasks are written when you reach that day, so they can respond to your latest feedback.
 - **Missed days** slide forward. Nothing becomes overdue.
 - **Links** suggested by the model are opened by the app first. Missing pages are marked, and if nothing readable is left, the tutor writes a short lesson instead.
-- **Reviews** compare your work with the task's "done when" list. Submit a GitHub link, pasted code or written answers.
+- **GitHub** can be read from any chat and from the panel beside a task: ask for a review of a repository, file, commit or pull request, and the tutor opens what it needs. It only reads, and only when you ask. Add a token in Settings for private repositories. Lock files are skipped, and files that usually hold secrets, such as `.env`, are never opened.
+- **Reviews** compare your work with the task's "done when" list. Submit a GitHub link, pasted code or written answers. A repository or branch link is reviewed as it is now; a commit or pull request link, by what it changed.
 - **Skills** only rise for work that passed a review, one step a day at most.
 
 | Where | What |

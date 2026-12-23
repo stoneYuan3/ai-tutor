@@ -93,7 +93,7 @@ export function ProfileSettings({ instructions, language, hasToken }: { instruct
     </form>
     <form className="stack" onSubmit={(e) => { e.preventDefault(); b.run(async () => { await send("PATCH", "/api/settings", { github_token: token }); setToken(""); setDone("github"); }); }}>
       <h2>GitHub</h2>
-      <p className="soft">Public repositories work without this. To review private ones, add a <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noreferrer">fine-grained token</a> with read-only access to Contents and Pull requests.</p>
+      <p className="soft">Your tutor can read public repositories without this. To let it find your repositories by itself and read private ones, add a <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noreferrer">fine-grained token</a> with read-only access to Contents, Pull requests, Issues and Actions, for only the repositories you want it to see. It can't change anything, and what it reads is sent to your AI provider.</p>
       <div className="field"><label htmlFor="token">Access token</label><input id="token" type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} placeholder={hasToken ? "Saved. Paste a new one to replace it" : ""} /></div>
       <Problem>{b.error}</Problem><div className="row"><button className="btn" disabled={b.busy || !token}>Save token</button>
         {hasToken && <button type="button" className="link" onClick={() => b.run(() => send("PATCH", "/api/settings", { github_token: "" }))}>Remove token</button>}<Saved when={done === "github"} /></div>

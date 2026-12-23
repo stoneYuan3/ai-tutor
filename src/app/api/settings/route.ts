@@ -2,6 +2,7 @@ import { z } from "zod";
 import { encrypt } from "@/lib/crypto";
 import { query } from "@/lib/db";
 import { route } from "@/lib/errors";
+import { checkToken } from "@/lib/github";
 import { rearm } from "@/lib/reminders";
 
 const body = z.object({
@@ -12,6 +13,7 @@ const body = z.object({
 export const PATCH = route(async (request) => {
   const values = body.parse(await request.json());
   if (values.timezone) new Intl.DateTimeFormat("en", { timeZone: values.timezone });
+  if (values.github_token) await checkToken(values.github_token);
   if (values.github_token) values.github_token = encrypt(values.github_token);
   // Column names come from the schema above, never from the request.
   for (const name of Object.keys(body.shape) as (keyof typeof values)[]) {

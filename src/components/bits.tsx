@@ -16,6 +16,9 @@ export const Tick = ({ done, now }: { done: boolean; now?: boolean }) => (
 );
 export const Waiting = ({ children }: { children: React.ReactNode }) => <div className="wait" role="status"><span className="pulse" /><span>{children}</span></div>;
 export const Problem = ({ children }: { children?: string }) => (children ? <p className="error" role="alert">{children}</p> : null);
+/** What the tutor opened on GitHub for a reply. */
+export const Looked = ({ at, busy }: { at?: string[]; busy?: boolean }) => (!at ? null : busy ? <Waiting>{`Reading ${at.at(-1) ?? "it"} on GitHub`}</Waiting>
+  : at.length ? <details className="looked soft small"><summary>Checked {at.length === 1 ? at[0] : `${at.length} things`} on GitHub</summary>{at.length > 1 && <ul>{at.map((a) => <li key={a}>{a}</li>)}</ul>}</details> : null);
 export const kindLabel = { read: "Read", practice: "Practise", build: "Build" };
 /** Short generated text: shows `code` and drops stray bold markers. */
 export const Inline = ({ children }: { children: string }) => <>{children.split(/`([^`]+)`/).map((part, i) => (i % 2 ? <code key={i} className="inline-code">{part}</code> : part.replace(/\*\*/g, "")))}</>;

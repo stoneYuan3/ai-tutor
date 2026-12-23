@@ -5,7 +5,7 @@ import type { ChatMessage, Outcome } from "@/lib/chat";
 import { FOCUS } from "@/lib/labels";
 import { describeDays, parseReply, type Proposal } from "@/lib/proposal";
 import { formatMinutes } from "@/lib/schedule";
-import { Icon, Inline, Problem, Waiting } from "./bits";
+import { Icon, Inline, Looked, Problem, Waiting } from "./bits";
 import { send, stream, useAction } from "./client";
 import { ModelPicker, type ActiveModel } from "./model-picker";
 import { PlanSwitch, zone } from "./plans";
@@ -117,7 +117,7 @@ export function Chat({ id, messages, model, plans, recent, questions, draft: ini
         {(proposal) => <Overview chatId={id!} message={m} proposal={proposal} newest={m === newest} saved={i < lastSaved} last={m === last && !live} writing={!!live} plans={plans} retry={() => ask("The overview didn't come through. Please send it again.", false)} />}
       </Bubble>)}
       {live && <><Bubble role="user" content={live.question} files={live.files} />
-        {live.reply ? <Bubble role="assistant" content={live.reply} after={/```action/.test(live.reply) && <Waiting>Updating your plans</Waiting>}>{() => /```action/.test(live.reply) ? null : <Waiting>{`Writing the overview${count(live.reply)}`}</Waiting>}</Bubble> : <Waiting>Thinking</Waiting>}</>}
+        {live.reply ? <Bubble role="assistant" live content={live.reply} after={/```action/.test(live.reply) && <Waiting>Updating your plans</Waiting>}>{() => /```action/.test(live.reply) ? null : <Waiting>{`Writing the overview${count(live.reply)}`}</Waiting>}</Bubble> : <Waiting>Thinking</Waiting>}</>}
     </div>
     <div className="dock">{problems}{composer}</div>
   </div>;
@@ -125,10 +125,10 @@ export function Chat({ id, messages, model, plans, recent, questions, draft: ini
 
 const count = (reply: string) => { const n = reply.match(/"objective"/g)?.length; return n ? `, day ${n}` : ""; };
 
-function Bubble({ role, content, files, actions, after, children }: { role: string; content: string; files?: Attachment[]; actions?: React.ReactNode; after?: React.ReactNode; children?: (proposal: Proposal) => React.ReactNode }) {
+function Bubble({ role, content, files, actions, after, live, children }: { role: string; content: string; files?: Attachment[]; actions?: React.ReactNode; after?: React.ReactNode; live?: boolean; children?: (proposal: Proposal) => React.ReactNode }) {
   if (role === "user") return <div className="turn mine">{!!files?.length && <ul className="files">{files.map((f) => <li key={f.id}><span>{f.name}</span></li>)}</ul>}<p className="you">{content}</p>{actions && <div className="turn-actions">{actions}</div>}</div>;
-  const { text, proposal } = parseReply(content);
-  return <div className="turn"><div className="stack">{text && <Prose>{text}</Prose>}{proposal && children?.(proposal)}{after}</div>{actions && <div className="turn-actions">{actions}</div>}</div>;
+  const { text, proposal, looked, looking } = parseReply(content);
+  return <div className="turn"><div className="stack">{!live && !looking && <Looked at={looked} />}{text && <Prose>{text}</Prose>}{live && looking && <Looked at={looked} busy />}{proposal && children?.(proposal)}{after}</div>{actions && <div className="turn-actions">{actions}</div>}</div>;
 }
 
 function Copy({ text }: { text: string }) {
