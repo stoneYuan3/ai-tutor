@@ -2,7 +2,7 @@ import type { NextConfig } from "next";
 
 const config: NextConfig = {
   serverExternalPackages: ["@electric-sql/pglite", "pg", "web-push"],
-  outputFileTracingIncludes: { "/api/chats": ["./skills/**/*"] },
+  outputFileTracingIncludes: { "/api/**/*": ["./skills/**/*"] },
   agentRules: false,
   poweredByHeader: false,
   devIndicators: false,
