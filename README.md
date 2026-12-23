@@ -77,6 +77,7 @@ How the chat teaches is written in plain language in `skills/tutoring/SKILL.md`.
 - **Missed days** slide forward. Nothing becomes overdue.
 - **Links** suggested by the model are opened by the app first. Missing pages are marked, and if nothing readable is left, the tutor writes a short lesson instead.
 - **GitHub** can be read from any chat and from the panel beside a task: ask for a review of a repository, file, commit or pull request, and the tutor opens what it needs. It only reads, and only when you ask. Add a token in Settings for private repositories. Lock files are skipped, and files that usually hold secrets, such as `.env`, are never opened.
+- **Web search** uses your model's own search whenever it has one: ChatGPT plans, OpenAI, Anthropic, Google and OpenRouter search inside the model, and DeepSeek models use DeepSeek's search service with the same key. For models without one (Ollama and "Other"), you can choose DeepSeek or Tavily as a backup in Settings. The two are never used together. It also helps choose each day's reading, and can be turned off.
 - **Reviews** compare your work with the task's "done when" list. Submit a GitHub link, pasted code or written answers. A repository or branch link is reviewed as it is now; a commit or pull request link, by what it changed.
 - **Skills** only rise for work that passed a review, one step a day at most.
 

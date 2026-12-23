@@ -102,6 +102,29 @@ export function ProfileSettings({ instructions, language, hasToken }: { instruct
   </>;
 }
 
+export type SearchState = { on: boolean; backup: "off" | "deepseek" | "tavily"; hasKey: boolean; hasDeepSeek: boolean; model?: string; now: "model" | "backup" | "none" | "no-key" | "off" };
+/** The model's own search comes first. A backup is only for models without one. */
+export function SearchSettings({ hasKey, hasDeepSeek, model, now, ...saved }: SearchState) {
+  const [{ on, backup }, choose] = useState({ on: saved.on, backup: saved.backup });
+  const [key, setKey] = useState("");
+  const { busy, error, run } = useAction();
+  const save = (values: object) => run(() => send("PATCH", "/api/settings", values));
+  const service = backup === "tavily" ? "Tavily" : "DeepSeek";
+  return <section className="stack"><h2>Web search</h2>
+    <p className="soft">Lets your tutor look up current information in chats and choose better reading for your plans. Searches are billed by the service that runs them.</p>
+    <label className="check"><input type="checkbox" checked={on} disabled={busy} onChange={async (e) => { const to = e.target.checked; choose({ on: to, backup }); if (!(await save({ web_search: to }))) choose({ on, backup }); }} />Search the web when it helps</label>
+    {on && model && !busy && now !== "off" && <p role="status">{now === "model" ? `${model} searches by itself, so no other service is used.` : now === "backup" ? `${model} can't search by itself, so ${service} is used.`
+      : now === "no-key" ? `${model} can't search by itself, and your backup, ${service}, has no key yet.` : `${model} can't search by itself. Choose a backup to use web search with it.`}</p>}
+    {on && <fieldset disabled={busy}><legend>Backup, only for models that can't search</legend><div className="choices">{([["off", "None"], ["deepseek", "DeepSeek"], ["tavily", "Tavily"]] as const).map(([id, label]) =>
+      <label key={id}><input type="radio" name="backup" checked={backup === id} onChange={async () => { choose({ on, backup: id }); if (!(await save({ search_backup: id }))) choose({ on, backup }); }} />{label}</label>)}</div></fieldset>}
+    {on && backup === "deepseek" && <p className="soft small">{hasDeepSeek ? "Uses the DeepSeek key you saved under AI model, and is billed there." : "Add a DeepSeek key under AI model first."}</p>}
+    {on && backup === "tavily" && <form className="stack" onSubmit={async (e) => { e.preventDefault(); if (await save({ search_key: key })) setKey(""); }}>
+      <div className="field"><label htmlFor="search-key">Tavily key</label><p className="soft small" id="search-key-help"><a href="https://app.tavily.com" target="_blank" rel="noreferrer">Get a key</a>. There is a free monthly allowance.</p>
+        <input id="search-key" type="password" autoComplete="off" aria-describedby="search-key-help" value={key} onChange={(e) => setKey(e.target.value)} placeholder={hasKey ? "Saved. Paste a new one to replace it" : ""} /></div>
+      <div className="row"><button className="btn" disabled={busy || !key.trim()}>Save key</button>{hasKey && <button type="button" className="link" onClick={() => save({ search_key: "" })}>Remove key</button>}</div></form>}
+    <Problem>{error}</Problem></section>;
+}
+
 export function ReminderSettings({ on, time, hosted }: { on: boolean; time: string; hosted: boolean }) {
   const [state, setState] = useState<"checking" | "insecure" | "install" | "unsupported" | "off" | "on">("checking");
   const [at, setAt] = useState(time);

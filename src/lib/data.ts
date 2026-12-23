@@ -17,7 +17,7 @@ export type Plan = { id: string; title: string; summary: string; why: string; in
 export type Skill = { id: string; name: string; level: number; evidence: { note: string; date: string }[]; updated_at: string };
 export type Settings = {
   name: string; instructions: string; language: string; timezone: string; minutes_per_day: number; weekdays: number[]; reminder_time: string; reminder_on: boolean;
-  last_reminder: string; active_provider: string | null; github_token: string | null;
+  last_reminder: string; active_provider: string | null; github_token: string | null; web_search: boolean; search_backup: "off" | "deepseek" | "tavily"; search_key: string | null;
 };
 
 export const LEVELS = ["Introduced", "Practised", "Comfortable", "Solid"];

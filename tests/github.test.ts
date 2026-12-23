@@ -70,17 +70,17 @@ test("the model stops when it asks, sees the answer, and carries on", async () =
   answers["/repos/a/b/contents/x.ts"] = "const secretOfTheFile = 42";
   replies = ['Let me look.\n\n```github\n{"repo":"a/b","read":["x.ts"]}\n```\n\nIt surely says 7.', "It says 42."];
   let saved = "", whole = false;
-  const text = await as(async () => (await streamReply("s", [{ role: "user", content: "check" }], async (t, complete) => { saved = t; whole = complete; }, undefined, lookUp)).text());
+  const text = await as(async () => (await streamReply("s", [{ role: "user", content: "check" }], async (t, complete) => { saved = t; whole = complete; }, { tools: { github: lookUp } })).text());
   assert.equal(text, saved); assert.equal(whole, true); assert.doesNotMatch(text, /surely|secretOfTheFile/);
   assert.match(JSON.stringify(prompts[1].messages), /secretOfTheFile = 42/);
   const read = parseReply(text);
-  assert.equal(read.text.replace(/\n+/g, " "), "Let me look. It says 42."); assert.deepEqual(read.looked, ["x.ts"]); assert.equal(read.looking, false);
+  assert.equal(read.text.replace(/\n+/g, " "), "Let me look. It says 42."); assert.deepEqual(read.looked, ["x.ts on GitHub"]); assert.equal(read.looking, false);
   assert.equal(parseReply(text.slice(0, text.indexOf("It says"))).looking, true);
 });
 
 test("it can't go on asking forever, and forgetting to close the block is fine", async () => {
   replies = Array.from({ length: 30 }, () => 'Again.\n```github\n{"repo":"a/b","read":["x.ts"]}');
-  const text = await as(async () => (await streamReply("s", [{ role: "user", content: "check" }], async () => {}, undefined, lookUp)).text());
+  const text = await as(async () => (await streamReply("s", [{ role: "user", content: "check" }], async () => {}, { tools: { github: lookUp } })).text());
   assert.equal(prompts.length, 9); assert.match(parseReply(text).text, /smaller part of it\.$/);
 });
 
@@ -93,7 +93,7 @@ test("stopping while it reads keeps the message once, right away", async () => {
   replies = ['Let me look.\n```github\n{"repo":"a/b"}\n```'];
   const saves: [string, boolean][] = [], left = new AbortController();
   await as(async () => {
-    const reader = (await streamReply("s", [{ role: "user", content: "check" }], async (t, complete) => { saves.push([t, complete]); }, left.signal, () => new Promise(() => {}))).body!.getReader();
+    const reader = (await streamReply("s", [{ role: "user", content: "check" }], async (t, complete) => { saves.push([t, complete]); }, { disconnected: left.signal, tools: { github: () => new Promise(() => {}) } })).body!.getReader();
     let text = "";
     while (!parseReply(text).looking) text += new TextDecoder().decode((await reader.read()).value);
     left.abort(); await reader.cancel();

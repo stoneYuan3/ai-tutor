@@ -200,15 +200,15 @@ export async function planModels(): Promise<string[]> {
   return models.filter((m: any) => m.visibility === "list").map((m: any) => m.slug);
 }
 
-/** Streams a reply. It only counts as complete once OpenAI says so. */
-export async function* planReply(model: string, instructions: string, input: { role: "user" | "assistant"; content: string }[], signal: AbortSignal): AsyncGenerator<string> {
+/** Streams a reply. With `search`, ChatGPT may search the web, and each page it cites is passed on. It only counts as complete once OpenAI says so. */
+export async function* planReply(model: string, instructions: string, input: { role: "user" | "assistant"; content: string }[], signal: AbortSignal, search?: (page: { url: string; title?: string }) => void): AsyncGenerator<string> {
   let response: Response;
   for (let attempt = 0; ; attempt++) {
     response = await fetch(`${API}/responses`, {
       method: "POST", signal,
       headers: { Authorization: `Bearer ${await accessToken()}`, "Content-Type": "application/json" },
-      // The plan route requires exactly this: nothing stored, always streamed, no output cap.
-      body: JSON.stringify({ model, instructions, input, store: false, stream: true }),
+      // The plan route requires exactly this: nothing stored, always streamed, no output cap. Web search is one of the few tools it allows.
+      body: JSON.stringify({ model, instructions, input, store: false, stream: true, ...(search ? { tools: [{ type: "web_search" }] } : {}) }),
     });
     if (response.status !== 503 || attempt === 2) break;
     await response.body?.cancel();
@@ -226,6 +226,7 @@ export async function* planReply(model: string, instructions: string, input: { r
       if (!line.startsWith("data:") || line.includes("[DONE]")) continue;
       const event = JSON.parse(line.slice(5));
       if (event.type === "response.output_text.delta") yield event.delta;
+      else if (event.type === "response.output_text.annotation.added" && event.annotation?.type === "url_citation") search?.(event.annotation);
       else if (event.type === "response.completed") return;
       else if (event.type === "response.failed" || event.type === "error") {
         const error = event.response?.error ?? event.error ?? event;

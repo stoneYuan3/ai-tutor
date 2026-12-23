@@ -203,11 +203,11 @@ TASK
 Prepare the to-do list for day ${day.position + 1}: "${day.title}". The tasks together must take about ${plan.minutes_per_day} minutes. Two to four tasks is usually right.
 ${FOCUS_RULES[plan.focus]}
 ${alongside.length ? `They are also studying these today, so don't repeat them:\n${list(alongside.map((a) => `${a.plan.title}: ${a.current!.title}`))}\n` : ""}${phoneOnly ? 'The learner only has a phone today. Every task must have device "any": reading, code reading, design questions or written practice that still moves this day\'s objective forward.\n' : ""}
-- Teach mainly through excellent existing material: official documentation, MDN, well-known free books, respected engineering blogs. Only link to pages you are confident exist, and prefer stable top-level documentation pages over deep links. Name the exact section to read.
+- Teach mainly through excellent existing material: official documentation, MDN, well-known free books, respected engineering blogs. If you can search the web, search before choosing the reading, so it exists and matches current versions, and link the exact pages you found. Otherwise only link to pages you are confident exist, and prefer stable top-level documentation pages over deep links. Name the exact section to read.
 - Say when a recommended book has to be bought, and offer a free alternative.
 - Use lesson_topic only to fill a gap no good source covers.
 - If recent feedback shows a weakness that matters today, work on it.
-- Don't give away solutions to build tasks. Hints belong in the conversation.`);
+- Don't give away solutions to build tasks. Hints belong in the conversation.`, { search: true });
 
     const tasks = await Promise.all(detail.tasks.map(async (task) => {
       const resources: Resource[] = await Promise.all(task.resources.map(async (r) => ({ ...r, status: await checkLink(r.url) })));
@@ -282,7 +282,7 @@ When they are stuck, help them think: ask what they've tried or give the smalles
   return streamReply(system, [...history, { role: "user", content: message }], (reply) => tx(async (q) => {
     await q(`insert into messages (task_id, role, content) values ($1, 'user', $2)`, [id, message]);
     await q(`insert into messages (task_id, role, content) values ($1, 'assistant', $2)`, [id, reply]);
-  }), undefined, lookUp);
+  }), { tools: { github: lookUp }, search: true });
 }
 
 const review = z.object({

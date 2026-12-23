@@ -90,7 +90,7 @@ export async function reply(chatId: string | undefined, message: string, replace
     });
     // A reply that was cut short does nothing, since they may have stopped it on purpose.
     if (complete) await carryOut(id, timezone).catch((error) => console.error("[chat] actions failed", error));
-  }, disconnected, lookUp);
+  }, { disconnected, tools: { github: lookUp }, search: true });
   response.headers.set("X-Chat-Id", id);
   return response;
 }

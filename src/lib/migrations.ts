@@ -234,5 +234,7 @@ create index plan_versions_plan on plan_versions (plan_id, number);
 ${protect("plan_versions")}
 `;
 
-export const MIGRATIONS = [baseline, accountsAndPlans, aboutAsContext, names, outcomes, planVersions];
+const webSearch = `alter table settings add column web_search boolean not null default true, add column search_backup text not null default 'off', add column search_key text;`;
+
+export const MIGRATIONS = [baseline, accountsAndPlans, aboutAsContext, names, outcomes, planVersions, webSearch];
 export { LOCAL_USER };

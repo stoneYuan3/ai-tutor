@@ -61,7 +61,7 @@ export async function chatgpt(request, response, raw, answer) {
 
     if (!accessTokens.has((request.headers.authorization ?? "").replace("Bearer ", ""))) return json(response, { detail: "Unauthorized" }, 401);
     if (url.pathname === "/chatgpt/models") return json(response, { models: [{ slug: "gpt-mock-large", display_name: "Large", visibility: "list" }, { slug: "gpt-hidden", display_name: "Hidden", visibility: "hide" }] });
-    const body = JSON.parse(raw), extra = Object.keys(body).filter((k) => !["model", "instructions", "input", "store", "stream"].includes(k));
+    const body = JSON.parse(raw), extra = Object.keys(body).filter((k) => !["model", "instructions", "input", "store", "stream"].includes(k) && !(k === "tools" && JSON.stringify(body.tools) === '[{"type":"web_search"}]'));
     if (body.store !== false || body.stream !== true || extra.length || !Array.isArray(body.input) || body.input.some((m) => m.role === "system")) return json(response, { error: { code: "subscription_sharing_unsupported_capability", message: `Unsupported: ${extra}` } }, 400);
     if (state.mode === "busy-once") { state.mode = "ok"; return json(response, { error: { code: "subscription_sharing_usage_unavailable" } }, 503); }
     const reply = await answer([{ role: "system", content: body.instructions }, ...body.input], body.model);
@@ -70,6 +70,7 @@ export async function chatgpt(request, response, raw, answer) {
     event({ type: "response.created", response: {} });
     if (state.mode === "limit") { event({ type: "response.failed", response: { error: { code: "subscription_sharing_usage_limit_exceeded", message: "limit" } } }); response.end(); return true; }
     for (const word of reply.match(/\S+\s*/g)) { event({ type: "response.output_text.delta", delta: word }); await new Promise((r) => setTimeout(r, 2)); }
+    if (body.tools && reply.includes("my own search")) event({ type: "response.output_text.annotation.added", annotation: { type: "url_citation", url: "https://example.com/prisma-9", title: "Prisma 9.1 release notes" } });
     if (state.mode !== "cut") event({ type: "response.completed", response: {} });
     response.end(); return true;
   } catch (error) { state.log.push(`REJECTED ${error.message}`); return json(response, { error: "invalid_request", error_description: error.message }, 400); }

@@ -28,7 +28,9 @@ async function answer(messages, model) {
   await new Promise((r) => setTimeout(r, Number(process.env.MOCK_DELAY ?? 900)));
   let reply = "Before I answer: what have you tried so far?\n\nA small hint: look at what happens when the same request arrives **twice**.";
   const last = messages.at(-1).content;
-  if (last.startsWith("FROM GITHUB")) return `I read it. ${last.includes("package.json") ? "It has a package.json" : "Nothing useful"}${last.includes("Couldn't") ? ", but something couldn't be read" : ""}. ${last.includes("FILES\n") ? block("github", { repo: "stoneYuan3/ai-tutor", read: ["package.json", "no/such-file.ts"] }) : "That's **all** I needed."}`;
+  if (last.startsWith("FROM THE APP") && last.includes("RESULTS FOR")) return "The current version is [9.1](https://example.com/prisma-9). It came out this month.";
+  if (last.startsWith("FROM THE APP")) return `I read it. ${last.includes("package.json") ? "It has a package.json" : "Nothing useful"}${last.includes("Couldn't") ? ", but something couldn't be read" : ""}. ${last.includes("FILES\n") ? block("github", { repo: "stoneYuan3/ai-tutor", read: ["package.json", "no/such-file.ts"] }) : "That's **all** I needed."}`;
+  if (/look up/i.test(last)) return text.includes("then a `web` block") ? `Let me check.${block("web", [{ search: "prisma latest version" }])}` : text.includes("built-in search tool") ? "It's 9.1, going by my own search." : "I can't search the web here.";
   if (/my repo/i.test(last)) return `Let me look.${block("github", { repo: "stoneYuan3/ai-tutor" })}\n\nI made this sentence up without reading anything.`;
   if (text.includes("<skill name=\"tutoring\">")) {
     const ids = [...text.matchAll(/PLAN id (\w+): (.+?) \(/g)], minutes = Number(last.match(/(\d+) minutes/)?.[1] ?? 60);
@@ -62,6 +64,7 @@ createServer(async (request, response) => {
   if (request.url === "/v1/models") return response.end(JSON.stringify({ data: [{ id: "mock" }, { id: "mock-invalid-json" }] }));
   let raw = "";
   for await (const chunk of request) raw += chunk;
+  if (request.url === "/tavily/search" || request.url === "/deepseek/search") return response.setHeader("Content-Type", "application/json").end(JSON.stringify({ results: [{ title: "Prisma 9.1", url: "https://example.com/prisma-9", content: "Version 9.1 is out.", summary: "Version 9.1 is out." }] }));
   if (await supabase(request, response, raw)) return;
   if (await chatgpt(request, response, raw, answer)) return;
   const { messages, stream, model } = JSON.parse(raw);

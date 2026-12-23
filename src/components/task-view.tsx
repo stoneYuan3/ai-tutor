@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { Draft, Task } from "@/lib/data";
-import { Icon, Inline, kindLabel, Looked, Problem, Waiting } from "./bits";
+import { Icon, Inline, kindLabel, Looked, Problem, Sources, Waiting } from "./bits";
 import { send, stream, useAction } from "./client";
 import { parseReply } from "@/lib/proposal";
 import { Prose } from "./prose";
@@ -148,8 +148,8 @@ function Submit({ task }: { task: Task }) {
 }
 
 function Answer({ content, live }: { content: string; live: boolean }) {
-  const { text, looked, looking } = parseReply(content);
-  return <div className="stack">{!live && !looking && <Looked at={looked} />}{text && <Prose compact>{text}</Prose>}{live && looking && <Looked at={looked} busy />}</div>;
+  const { text, looked, looking, sources } = parseReply(content);
+  return <div className="stack">{!live && !looking && <Looked at={looked} />}{text && <Prose compact>{text}</Prose>}{live && looking && <Looked at={looked} busy />}<Sources pages={sources} /></div>;
 }
 
 function Ask({ id, initial, open, close, draft, setDraft }: { id: string; initial: Message[]; open: boolean; close: () => void; draft: string; setDraft: (d: string) => void }) {

@@ -16,9 +16,14 @@ export const Tick = ({ done, now }: { done: boolean; now?: boolean }) => (
 );
 export const Waiting = ({ children }: { children: React.ReactNode }) => <div className="wait" role="status"><span className="pulse" /><span>{children}</span></div>;
 export const Problem = ({ children }: { children?: string }) => (children ? <p className="error" role="alert">{children}</p> : null);
-/** What the tutor opened on GitHub for a reply. */
-export const Looked = ({ at, busy }: { at?: string[]; busy?: boolean }) => (!at ? null : busy ? <Waiting>{`Reading ${at.at(-1) ?? "it"} on GitHub`}</Waiting>
-  : at.length ? <details className="looked soft small"><summary>Checked {at.length === 1 ? at[0] : `${at.length} things`} on GitHub</summary>{at.length > 1 && <ul>{at.map((a) => <li key={a}>{a}</li>)}</ul>}</details> : null);
+const Page = ({ children }: { children: string }) => (/^https?:/.test(children) ? <a href={children} target="_blank" rel="noreferrer">{children.replace(/^https?:\/\/(www\.)?/, "")}</a> : <>{children}</>);
+/** What the tutor looked up for a reply, on GitHub or the web. */
+export const Looked = ({ at, busy }: { at?: string[]; busy?: boolean }) => (!at ? null : busy ? <Waiting>{`Checking ${(at.at(-1) ?? "that").replace(/^https?:\/\//, "")}`}</Waiting>
+  : at.length === 1 ? <p className="looked soft small">Checked <Page>{at[0]}</Page></p>
+  : at.length ? <details className="looked soft small"><summary>Checked {at.length} things</summary><ul>{at.map((a) => <li key={a}><Page>{a}</Page></li>)}</ul></details> : null);
+/** The pages a model's own search used. */
+export const Sources = ({ pages }: { pages?: { title: string; url: string }[] }) => (pages?.length ? <details className="looked soft small"><summary>{pages.length === 1 ? "1 source" : `${pages.length} sources`} from the web</summary>
+  <ul>{pages.map((p) => <li key={p.url}><a href={p.url} target="_blank" rel="noreferrer">{p.title}</a></li>)}</ul></details> : null);
 export const kindLabel = { read: "Read", practice: "Practise", build: "Build" };
 /** Short generated text: shows `code` and drops stray bold markers. */
 export const Inline = ({ children }: { children: string }) => <>{children.split(/`([^`]+)`/).map((part, i) => (i % 2 ? <code key={i} className="inline-code">{part}</code> : part.replace(/\*\*/g, "")))}</>;
