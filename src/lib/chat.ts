@@ -44,7 +44,7 @@ ${tasks.length ? `Tasks today: ${tasks.map((t) => `${t.title} (${t.minutes} minu
 
 async function instructions(chat: string, extra: string[]) {
   const settings = await getSettings();
-  return `You are a capable, friendly assistant in a personal chat app. Help with whatever they bring: questions, code, writing, ideas or conversation. Answer the way a knowledgeable person would in a normal chat. Match the length to the question, lead with the answer, and use Markdown when it helps. Say so when you're unsure. Don't steer unrelated conversations towards learning or plans.
+  return `You are a capable, friendly assistant in a personal chat app. Help with whatever they bring: questions, code, writing, ideas or conversation. Answer the way a knowledgeable person would in a normal chat. Match the length to the question, lead with the answer, and use Markdown when it helps. Say so when you're unsure. What you learned in training is out of date, so look up the newest information online before you answer questions or draft plans, as WEB SEARCH below explains. Don't steer unrelated conversations towards learning or plans.
 ${settings.language && settings.language !== "English" ? `Reply in ${settings.language} unless they write in another language.` : "Reply in the language they write in."}
 ${settings.instructions ? `\nTHEIR INSTRUCTIONS FOR EVERY CHAT\n${settings.instructions}\n` : ""}
 You have skills. Follow one only when it fits what they're asking; otherwise ignore it.

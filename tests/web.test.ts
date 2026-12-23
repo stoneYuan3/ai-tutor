@@ -49,6 +49,7 @@ test("DeepSeek models search with DeepSeek's own service and the same key, whate
   const read = parseReply(await ask());
   assert.equal(used(), "model,deepseek,model"); assert.equal(calls[1].key, "Bearer key-deepseek");
   assert.match(JSON.stringify(calls[2].body.messages), /It is version 9/);
+  assert.match(JSON.stringify(calls[0].body.messages), /search first instead of answering from memory/);
   assert.deepEqual(read.looked, ["the web for “prisma version”"]); assert.match(read.text, /It's \[9\]/);
 });
 
@@ -90,7 +91,7 @@ test("other providers search inside the model, and never next to a backup", asyn
   for (const [provider, shape] of Object.entries(tools)) {
     calls = []; await choose(provider, "tavily");
     const read = parseReply(await ask());
-    assert.equal(used(), "model", provider); assert.match(JSON.stringify(calls[0].body.tools), shape, provider); assert.match(read.text, /It's 9\.$/, provider);
+    assert.equal(used(), "model", provider); assert.match(JSON.stringify(calls[0].body), /search first instead of answering from memory/, provider); assert.match(JSON.stringify(calls[0].body.tools), shape, provider); assert.match(read.text, /It's 9\.$/, provider);
     if (provider === "anthropic") assert.equal(read.text, "Let me check.\n\nIt's 9.");
     if (provider !== "openrouter") assert.deepEqual(read.sources, [{ url: "https://prisma.io/9", title: "Prisma 9" }], provider);
     calls = []; await choose(provider, "tavily", false); await ask(); assert.equal(calls[0].body.tools, undefined, `${provider} off`);
