@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { TodayItem } from "@/lib/data";
 import { formatMinutes } from "@/lib/schedule";
-import { kindLabel, Tick } from "./bits";
+import { Inline, kindLabel, Tick } from "./bits";
 
 type Row = Pick<TodayItem["tasks"][number], "id" | "title" | "minutes" | "kind" | "device" | "done_at" | "feedback">;
 
@@ -10,11 +10,17 @@ export function TaskList({ tasks }: { tasks: Row[] }) {
   return <ul className="list">{tasks.map((t) => (
     <li key={t.id}><Link className={`task${t.done_at ? " done" : ""}`} href={`/task/${t.id}`}>
       <Tick done={!!t.done_at} now={t === following} />
-      <span><span className="task-title">{t.title}</span><br />
+      <span><span className="task-title"><Inline>{t.title}</Inline></span><br />
         <span className="soft small">{kindLabel[t.kind]}{t.device === "laptop" ? ", needs your laptop" : ""}{!t.done_at && t.feedback ? ", changes suggested" : ""}</span></span>
       <span className="soft small">{t.minutes} min</span>
     </Link></li>))}</ul>;
 }
+
+/** Names the plan first, then where it is today, so several to-do lists are easy to tell apart. */
+export const PlanHead = ({ item: { plan, day, total } }: { item: TodayItem }) => <div className="plan-head">
+  <h2><Link href={`/plans/${plan.id}`}>{plan.title}</Link></h2>
+  <p><span className="soft">Day {day.number} of {total}:</span> {day.title}</p>
+</div>;
 
 /** All of today's time, cut into tasks, with a wider gap between plans. */
 export function Hours({ items }: { items: TodayItem[] }) {

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Tick } from "@/components/bits";
+import { Inline, Tick } from "@/components/bits";
 import { ChangeInChat, PlanSwitch, PlanTools } from "@/components/plans";
 import { FOCUS, getActivePlans, getDays, getPlan } from "@/lib/data";
 import { query } from "@/lib/db";
@@ -25,7 +25,7 @@ export default async function PlanPage({ params }: Props) {
       <li key={d.id} className={`day${plan.active && d.id === next ? " current" : ""}`}>
         {date ? <time className="soft small" dateTime={date}>{formatDate(date)}</time> : <span className="soft small">Day {d.position + 1}</span>}
         <div><p className="day-title">{d.title}</p><p className="soft">{d.objective}</p>
-          <ul className="small">{tasks.filter((t) => t.day_id === d.id).map((t) => <li key={t.id}><Link href={`/task/${t.id}`}>{t.title}</Link></li>)}</ul></div>
+          <ul className="small">{tasks.filter((t) => t.day_id === d.id).map((t) => <li key={t.id}><Link href={`/task/${t.id}`}><Inline>{t.title}</Inline></Link></li>)}</ul></div>
         <Tick done={!!d.completed_on} now={plan.active && d.id === next} />
       </li>); })}</ol>
     {plan.active && <p className="soft">Days you miss slide forward, so nothing becomes overdue.</p>}

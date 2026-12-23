@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Hours, TaskList } from "@/components/task-list";
+import { Hours, PlanHead, TaskList } from "@/components/task-list";
 import { DayButton, PrepareDays } from "@/components/today";
 import { getToday } from "@/lib/data";
 import { formatDate } from "@/lib/schedule";
@@ -15,8 +15,8 @@ export default async function Today() {
       <h1>{!items.length ? (later.length ? "Nothing to study today" : "No plan is switched on") : items.length === 1 ? items[0].day.title : "Today"}</h1>
       <Hours items={items} /></header>
     {!items.length && !later.length && <div className="stack"><p className="soft">Switch on a plan, or tell your tutor what you want to learn.</p><div className="row"><Link className="btn primary" href="/plans">See my plans</Link><Link className="btn" href="/">Plan something in chat</Link></div></div>}
-    {items.map((i) => <section key={i.plan.id} className="stack">
-      <div className="stack tight">{items.length > 1 && <h2>{i.day.title}</h2>}<p className="soft small"><Link href={`/plans/${i.plan.id}`}>{i.plan.title}</Link>, day {i.day.number} of {i.total}</p><p className="soft">{i.day.about}</p></div>
+    {items.map((i) => <section key={i.plan.id} className={`stack${items.length > 1 ? " plan-today" : ""}`}>
+      <div className="stack tight">{items.length > 1 ? <PlanHead item={i} /> : <p className="soft small"><Link href={`/plans/${i.plan.id}`}>{i.plan.title}</Link>, day {i.day.number} of {i.total}</p>}<p className="soft">{i.day.about}</p></div>
       {i.tasks.length > 0 && <TaskList tasks={i.tasks} />}
       {!i.finished && !i.tasks.some((t) => t.done_at || t.feedback) && i.tasks.some((t) => t.device === "laptop") &&
         <DayButton id={i.day.id} action="phone" working="Finding tasks that work on a phone">Away from your laptop? Swap for phone tasks</DayButton>}

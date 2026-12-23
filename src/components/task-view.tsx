@@ -48,7 +48,7 @@ export function TaskView({ task, day, messages }: { task: Task; day: string; mes
       <div className="main-col stack wide" ref={article}>
         <header className="stack">
           <p className="soft"><Link href="/today">{day}</Link></p>
-          <h1>{task.title}</h1>
+          <h1><Inline>{task.title}</Inline></h1>
           <div className="row soft small" style={{ justifyContent: "space-between" }}><span>{kindLabel[task.kind]}, about {task.minutes} minutes</span><TextSize /></div>
         </header>
         <Prose>{task.brief}</Prose>
