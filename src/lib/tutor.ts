@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { askJson, streamReply } from "./ai";
-import { getActivePlans, getDays, getSettings, getSkills, getTask, getTasks, schedulePlan, type Day, type Draft, type Focus, type Plan, type Resource, type Task } from "./data";
+import { getActivePlans, getDays, getSettings, getSkills, getTask, getTasks, schedulePlan, startedDays, type Day, type Draft, type Focus, type Plan, type Resource, type Task } from "./data";
 import { query, tx, type Query } from "./db";
 import { readContext } from "./documents";
 import { UserError } from "./errors";
@@ -46,10 +46,6 @@ export const savePlan = (p: PlanProposal, chat: string) => tx(async (q) => {
   await q(`insert into plan_documents (plan_id, document_id) select $1::uuid, id from documents where chat_id = $2::uuid`, [id, chat]);
   return id;
 });
-
-/** A day is started once something in it has been worked on. Those are never rewritten. */
-export const startedDays = async (q: Query = query) => new Set((await q<{ day_id: string }>(
-  `select distinct day_id from tasks where done_at is not null or feedback is not null or draft <> '{}'::jsonb`)).map((r) => r.day_id));
 
 type Before = { plan: Pick<Plan, "title" | "summary" | "focus" | "minutes_per_day" | "weekdays">; kept: string[]; days?: { title: string; objective: string; intro: string; tasks: any[] }[] };
 
@@ -182,7 +178,8 @@ export async function prepareDay(dayId: string, phoneOnly = false) {
   if (day.completed_on) throw new UserError("That day is already finished.");
   const existing = await getTasks(dayId);
   if (existing.length && !phoneOnly) return;
-  if (existing.some((t) => t.done_at || t.feedback)) throw new UserError("You've already started today's tasks, so they can't be swapped.");
+  const untouched = async (q?: Query) => { if ((await startedDays(q)).has(dayId)) throw new UserError("You've already started today's tasks or asked about them, so they can't be swapped."); };
+  await untouched();
 
   // Claim the day first, so two open tabs and the morning reminder don't all generate it.
   const [claimed] = await query(`update days set prep_started_at = now() where id = $1 and (prep_started_at is null or prep_started_at < now() - interval '5 minutes') returning id`, [dayId]);
@@ -218,6 +215,7 @@ ${alongside.length ? `They are also studying these today, so don't repeat them:\
     }));
 
     await tx(async (q) => {
+      await untouched(q); // they may have begun while the new tasks were being written
       await q(`delete from tasks where day_id = $1`, [dayId]);
       await q(`update days set intro = $2, prep_started_at = null where id = $1`, [dayId, detail.intro]);
       for (const [i, t] of tasks.entries())

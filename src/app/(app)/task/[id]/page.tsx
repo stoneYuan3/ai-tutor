@@ -4,7 +4,7 @@ import { TaskView } from "@/components/task-view";
 import { getTask } from "@/lib/data";
 import { query } from "@/lib/db";
 type Props = { params: Promise<{ id: string }> };
-export async function generateMetadata({ params }: Props): Promise<Metadata> { return { title: (await getTask((await params).id))?.task.title }; }
+export async function generateMetadata({ params }: Props): Promise<Metadata> { return { title: (await getTask((await params).id))?.task.title.replace(/`/g, "") }; }
 export default async function TaskPage({ params }: Props) {
   const found = await getTask((await params).id);
   if (!found) notFound();

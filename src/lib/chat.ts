@@ -1,13 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { streamReply, type Message } from "./ai";
-import { FOCUS, getActivePlans, getChanges, getPlans, getSettings, getTasks, isId, setActive, type Day } from "./data";
+import { FOCUS, getActivePlans, getChanges, getPlans, getSettings, getTasks, isId, setActive, startedDays, type Day } from "./data";
 import { query, tx } from "./db";
 import { addNote, readContext } from "./documents";
 import { UserError } from "./errors";
 import { dayNames, describeDays, parseReply, type Action } from "./proposal";
 import { formatDate, today } from "./schedule";
 import { loadSkills } from "./skills";
-import { changePlan, editPlan, learner, savePlan, startedDays, undoChange } from "./tutor";
+import { changePlan, editPlan, learner, savePlan, undoChange } from "./tutor";
 
 export type ChatMessage = { id: string; role: "user" | "assistant"; content: string; attachments: { id: string; name: string }[]; result: { kind: "plan" | "change"; title: string; plan: string; version?: string } | null; outcomes: Outcome[] };
 /** What came of an action. `version` is what undoes it. A delete has only been asked for: the plan goes once they press the button. */

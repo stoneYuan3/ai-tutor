@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { Draft, Task } from "@/lib/data";
 import { Icon, Inline, kindLabel, Problem, Waiting } from "./bits";
@@ -15,6 +16,9 @@ export function TaskView({ task, day, messages }: { task: Task; day: string; mes
   const opener = useRef<HTMLButtonElement>(null);
   const openTutor = () => { showTutor(true); setAsking(true); };
   const closeTutor = () => { if (matchMedia("(min-width: 68.01rem)").matches) showTutor(false); setAsking(false); requestAnimationFrame(() => opener.current?.focus({ preventScroll: true })); };
+  // Links under "Task questions" open the conversation too.
+  const wanted = useSearchParams().has("ask");
+  useEffect(() => { if (wanted) { openTutor(); history.replaceState(null, "", location.pathname); } }, [wanted]);
   const article = useRef<HTMLDivElement>(null);
 
   // Come back to where you stopped reading, on any device.
@@ -155,7 +159,7 @@ function Ask({ id, initial, open, close, draft, setDraft }: { id: string; initia
     const before = messages;
     setDraft("");
     setMessages([...before, { role: "user", content: question }]);
-    const ok = await run(() => stream(`/api/tasks/${id}/chat`, { message: question }, (content) => setMessages([...before, { role: "user", content: question }, { role: "assistant", content }])), false);
+    const ok = await run(() => stream(`/api/tasks/${id}/chat`, { message: question }, (content) => setMessages([...before, { role: "user", content: question }, { role: "assistant", content }]))); // also refreshes the sidebar
     if (!ok) { setMessages(before); setDraft(question); }
   };
   return <aside className={`ask${open ? " open" : ""}`} aria-label="Ask your tutor">

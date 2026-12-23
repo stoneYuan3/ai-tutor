@@ -3,7 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { signOut } from "./account";
-import { Avatar, Icon, Problem } from "./bits";
+import { Avatar, Icon, Inline, Problem } from "./bits";
 import { useAction } from "./client";
 
 const items = [["/today", "Today", "today"], ["/plans", "Plans", "plan"], ["/context", "Context", "context"], ["/progress", "Progress", "progress"], ["/settings", "Settings", "settings"]] as const;
@@ -13,9 +13,10 @@ export function toggleTheme() {
   root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark";
   try { localStorage.theme = root.dataset.theme; } catch {}
 }
+type Entry = { id: string; title: string };
 type Profile = { name: string; email?: string; canSignOut: boolean };
 
-export function Nav({ chats, profile }: { chats: { id: string; title: string }[]; profile: Profile }) {
+export function Nav({ chats, questions, profile }: { chats: Entry[]; questions: Entry[]; profile: Profile }) {
   const path = usePathname();
   const active = (href: string) => (href === "/" ? path === "/" || path.startsWith("/c/") : path.startsWith(href) || (href === "/today" && path.startsWith("/task")));
   return (
@@ -23,8 +24,10 @@ export function Nav({ chats, profile }: { chats: { id: string; title: string }[]
       <span className="brand">Tutor</span>
       <Link href="/" className="new-chat" aria-current={active("/") ? "page" : undefined}><Icon name="plus" /><span className="wide">New chat</span><span className="narrow">Chat</span></Link>
       {items.map(([href, label, icon]) => <Link key={href} href={href} className={href === "/context" ? "desktop-only" : undefined} aria-current={active(href) ? "page" : undefined}><Icon name={icon} />{label}</Link>)}
-      {chats.length > 0 && <div className="nav-chats"><p className="soft small">Recent chats</p>
-        {chats.map((c) => <Link key={c.id} href={`/c/${c.id}`} aria-current={path === `/c/${c.id}` ? "page" : undefined}><span>{c.title}</span></Link>)}</div>}
+      {chats.length + questions.length > 0 && <div className="nav-chats">{chats.length > 0 && <p className="soft small">Recent chats</p>}
+        {chats.slice(0, questions.length ? 8 : undefined).map((c) => <Link key={c.id} href={`/c/${c.id}`} aria-current={path === `/c/${c.id}` ? "page" : undefined}><span>{c.title}</span></Link>)}
+        {questions.length > 0 && <p className="soft small">Task questions</p>}
+        {questions.map((t) => <Link key={t.id} href={`/task/${t.id}?ask`} aria-current={path === `/task/${t.id}` ? "page" : undefined}><span><Inline>{t.title}</Inline></span></Link>)}</div>}
       <UserMenu {...profile} />
     </nav>
   );

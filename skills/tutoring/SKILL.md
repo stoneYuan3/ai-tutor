@@ -33,7 +33,7 @@ When they share a plan from somewhere else, keep its structure, order and wordin
 
 ## Changing a plan
 
-To change a plan they already have, describe what will be different, ask if it looks right, and end with this block instead. Use the plan's id from the list you were given. `milestones` replace every day marked "can change", so include all the days that should remain, even the ones that stay the same. Days marked "done" or "started" are kept and must not be repeated. Leave out `title`, `summary`, `focus`, `minutes` or `days` if they stay the same.
+To change a plan they already have, describe what will be different, ask if it looks right, and end with this block instead. Use the plan's id from the list you were given. `milestones` replace every day marked "can change", so include all the days that should remain, even the ones that stay the same. Days marked "done" or "started" (they worked on it or asked about it) are kept and must not be repeated. Leave out `title`, `summary`, `focus`, `minutes` or `days` if they stay the same.
 
 ```change
 {"plan": "1a2b3c4d", "minutes": 45, "milestones": [{"title": "…", "objective": "…"}]}

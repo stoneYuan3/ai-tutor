@@ -7,8 +7,8 @@ import { test } from "node:test";
 process.env.DATA_DIR = mkdtempSync(path.join(tmpdir(), "tutor-"));
 const { query, system } = await import("../src/lib/db");
 const { runAs } = await import("../src/lib/context");
-const { changePlan, editPlan, undoChange } = await import("../src/lib/tutor");
-const { getChanges, getPlan, setActive } = await import("../src/lib/data");
+const { changePlan, editPlan, prepareDay, undoChange } = await import("../src/lib/tutor");
+const { getChanges, getPlan, recentQuestions, setActive } = await import("../src/lib/data");
 
 const ann = "aaaaaaaa-0000-4000-8000-000000000001", bob = "bbbbbbbb-0000-4000-8000-000000000002", chat = "cccccccc-0000-4000-8000-000000000003";
 const change = (...titles: string[]) => ({ kind: "change" as const, plan: "", minutes: 30, milestones: titles.map((title) => ({ title, objective: title })) });
@@ -63,4 +63,17 @@ test("undoing extra days finishes a finished plan again", () => runAs(ann, async
   await undoChange(id);
   const after = (await getPlan(id))!;
   assert.deepEqual([after.status, after.active, await days(id)], ["completed", false, "A,B"]);
+}));
+
+test("a day they asked about keeps its conversation", () => runAs(ann, async () => {
+  const id = await plan(0, "A", "B");
+  const [task] = await query(`select t.id, t.day_id from tasks t join days d on d.id = t.day_id where d.plan_id = $1 and d.title = 'A' and t.position = 1`, [id]);
+  await query(`insert into messages (task_id, role, content) values ($1, 'user', 'why?')`, [task.id]);
+  await changePlan(id, change("X"), chat);
+  assert.equal(await days(id), "A,X");
+  assert.deepEqual(await recentQuestions(), [{ id: task.id, title: "A second" }]);
+  await assert.rejects(prepareDay(task.day_id, true), /asked about them/);
+  await undoChange(id);
+  assert.equal(await days(id), "A,B");
+  assert.equal((await query(`select 1 from messages where task_id = $1`, [task.id])).length, 1);
 }));

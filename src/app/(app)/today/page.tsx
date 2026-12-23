@@ -18,7 +18,7 @@ export default async function Today() {
     {items.map((i) => <section key={i.plan.id} className={`stack${items.length > 1 ? " plan-today" : ""}`}>
       <div className="stack tight">{items.length > 1 ? <PlanHead item={i} /> : <p className="soft small"><Link href={`/plans/${i.plan.id}`}>{i.plan.title}</Link>, day {i.day.number} of {i.total}</p>}<p className="soft">{i.day.about}</p></div>
       {i.tasks.length > 0 && <TaskList tasks={i.tasks} />}
-      {!i.finished && !i.tasks.some((t) => t.done_at || t.feedback) && i.tasks.some((t) => t.device === "laptop") &&
+      {!i.finished && !i.started && i.tasks.some((t) => t.device === "laptop") &&
         <DayButton id={i.day.id} action="phone" working="Finding tasks that work on a phone">Away from your laptop? Swap for phone tasks</DayButton>}
       {i.next && <div className="stack"><p className="soft">Finished for today. Next is {i.next.title}, on {formatDate(i.next.date, "long")}.</p><DayButton id={i.next.id} action="start" working="Moving it to today">Keep going today</DayButton></div>}
       {i.finished && !i.next && <p className="soft">That was the last day of this plan.</p>}

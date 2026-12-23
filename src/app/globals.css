@@ -130,7 +130,7 @@ input:focus, textarea:focus, select:focus { outline: 2px solid var(--accent); ou
 .icon-btn { display: grid; place-items: center; width: 2.25rem; height: 2.25rem; padding: 0; border: 0; border-radius: .5rem; background: none; color: var(--faint); cursor: pointer; } .icon-btn:hover { color: var(--ink); background: var(--raise); }
 .chat-top { display: flex; justify-content: flex-end; min-height: 2.25rem; margin-top: 1rem; } .editing { display: flex; justify-content: space-between; align-items: center; padding: .125rem .75rem 0; color: var(--soft); }
 .nav .new-chat { margin-bottom: .75rem; border: 1px solid var(--line); color: var(--ink); } .nav .narrow { display: none; }
-.nav-chats { min-height: 0; overflow-y: auto; margin-top: 1.5rem; } .nav-chats p { padding: 0 .75rem .25rem; } .nav .nav-chats a { min-height: 2.25rem; font-size: .9375rem; }
+.nav-chats { min-height: 0; overflow-y: auto; margin-top: 1.5rem; } .nav-chats p { padding: 0 .75rem .25rem; } .nav-chats a + p { margin-top: 1.25rem; } .nav .nav-chats a { min-height: 2.25rem; font-size: .9375rem; }
 
 /* Plans, context and accounts */
 .hours { display: flex; gap: 14px; } .hours .hour { flex-basis: 0; min-width: 2.5rem; }

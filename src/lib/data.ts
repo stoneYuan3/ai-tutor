@@ -1,5 +1,5 @@
 import { accountsOn, currentUser } from "./context";
-import { query, system, tx } from "./db";
+import { query, system, tx, type Query } from "./db";
 import { addDays, nextStudyDates, rollForward, today } from "./schedule";
 
 export type Resource = { title: string; url: string; section: string; why: string; status: "ok" | "unverified" | "dead" };
@@ -32,6 +32,11 @@ export async function getProfile() {
 }
 export const getSkills = () => query<Skill>(`select * from skills order by level desc, updated_at desc`);
 export const getTasks = (dayId: string) => query<Task>(`select * from tasks where day_id = $1 order by position`, [dayId]);
+/** A day is started once something in it has been worked on or asked about. Those are never rewritten. */
+export const startedDays = async (q: Query = query) => new Set((await q<{ day_id: string }>(
+  `select distinct day_id from tasks where done_at is not null or feedback is not null or draft <> '{}'::jsonb or exists (select 1 from messages m where m.task_id = tasks.id)`)).map((r) => r.day_id));
+/** The tasks they asked their tutor about, newest question first. */
+export const recentQuestions = () => query<{ id: string; title: string }>(`select t.id, t.title from tasks t join (select task_id, max(id) as last from messages group by task_id) m on m.task_id = t.id order by m.last desc limit 6`);
 export const getDays = (planId: string) => query<Day>(`select * from days where plan_id = $1 order by position`, [planId]);
 export const isId = (id: string) => /^[0-9a-f-]{36}$/i.test(id);
 
@@ -106,18 +111,19 @@ export async function getActivePlans(): Promise<ActivePlan[]> {
   });
 }
 
-export type TodayItem = { plan: { id: string; title: string }; day: { id: string; title: string; about: string; number: number }; total: number; tasks: Task[]; finished: boolean; next?: { id: string; title: string; date: string } };
+export type TodayItem = { plan: { id: string; title: string }; day: { id: string; title: string; about: string; number: number }; total: number; tasks: Task[]; started: boolean; finished: boolean; next?: { id: string; title: string; date: string } };
 
 /** What to study today, for each plan that is on. */
 export async function getToday() {
   const active = await getActivePlans();
+  const started = await startedDays();
   const items: TodayItem[] = [];
   const later: { plan: string; id: string; title: string; date: string }[] = [];
   for (const { plan, days, current, next, finishedToday } of active) {
     const day = current ?? finishedToday;
     if (day) items.push({
       plan: { id: plan.id, title: plan.title }, day: { id: day.id, title: day.title, about: day.intro || day.objective, number: day.position + 1 }, total: days.length,
-      tasks: await getTasks(day.id), finished: !current, next: !current && next?.date ? { id: next.id, title: next.title, date: next.date } : undefined,
+      tasks: await getTasks(day.id), started: started.has(day.id), finished: !current, next: !current && next?.date ? { id: next.id, title: next.title, date: next.date } : undefined,
     });
     else if (next?.date) later.push({ plan: plan.title, id: next.id, title: next.title, date: next.date });
   }
