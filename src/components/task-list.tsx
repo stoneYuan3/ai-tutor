@@ -22,6 +22,19 @@ export const PlanHead = ({ item: { plan, day, total } }: { item: TodayItem }) =>
   <p><span className="soft">Day {day.number} of {total}:</span> {day.title}</p>
 </div>;
 
+const Bars = ({ items }: { items: TodayItem[] }) => <span className="hours" aria-hidden>{items.filter((i) => i.tasks.length).map((i) => (
+  <span key={i.plan.id} className="hour" style={{ flexGrow: i.tasks.reduce((n, t) => n + t.minutes, 0) }}>{i.tasks.map((t) => <span key={t.id} className={t.done_at ? "done" : ""} style={{ flexGrow: t.minutes }} />)}</span>))}</span>;
+
+/** One line under a new chat's message box that leads to the Today page. */
+export function TodayStrip({ items }: { items: TodayItem[] }) {
+  const tasks = items.flatMap((i) => i.tasks);
+  return <Link className="today-strip" href="/today">
+    <span className="row" style={{ justifyContent: "space-between" }}><span className="task-title">Today: {items.length > 1 ? `${items.length} plans` : items[0].day.title}</span>
+      <span className="soft small">{tasks.length ? `${tasks.filter((t) => t.done_at).length} of ${tasks.length} tasks done` : "Ready to start"}</span></span>
+    {tasks.length > 0 && <Bars items={items} />}
+  </Link>;
+}
+
 /** All of today's time, cut into tasks, with a wider gap between plans. */
 export function Hours({ items }: { items: TodayItem[] }) {
   const tasks = items.flatMap((i) => i.tasks);
@@ -29,8 +42,7 @@ export function Hours({ items }: { items: TodayItem[] }) {
   const done = sum(tasks.filter((t) => t.done_at)), total = sum(tasks);
   if (!tasks.length) return null;
   return <div className="stack tight">
-    <div className="hours" aria-hidden>{items.filter((i) => i.tasks.length).map((i) => (
-      <div key={i.plan.id} className="hour" style={{ flexGrow: sum(i.tasks) }}>{i.tasks.map((t) => <span key={t.id} className={t.done_at ? "done" : ""} style={{ flexGrow: t.minutes }} />)}</div>))}</div>
+    <Bars items={items} />
     <p className="soft small">{done === total ? `All ${formatMinutes(total)} done` : `${done ? formatMinutes(done) : "0"} of ${formatMinutes(total)} done`}{items.length > 1 ? ` across ${items.length} plans` : ""}</p>
   </div>;
 }

@@ -23,7 +23,7 @@ export default async function Today() {
       {i.next && <div className="stack"><p className="soft">Finished for today. Next is {i.next.title}, on {formatDate(i.next.date, "long")}.</p><DayButton id={i.next.id} action="start" working="Moving it to today">Keep going today</DayButton></div>}
       {i.finished && !i.next && <p className="soft">That was the last day of this plan.</p>}
     </section>)}
-    {waiting.length > 0 && <PrepareDays key={waiting.join()} ids={waiting} auto />}
+    {waiting.length > 0 && <PrepareDays key={waiting.join()} ids={waiting} />}
     {later.map((l) => <div key={l.id} className="stack tight"><p className="soft">{l.plan} continues with {l.title} on {formatDate(l.date, "long")}.</p><DayButton id={l.id} action="start" working="Moving it to today">Do it today instead</DayButton></div>)}
   </div>;
 }

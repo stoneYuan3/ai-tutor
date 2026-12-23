@@ -3,8 +3,8 @@ import { useEffect, useRef } from "react";
 import { Problem, Waiting } from "./bits";
 import { send, useAction } from "./client";
 
-/** Writes the day's tasks: right away on the Today page, or when asked on the home page. */
-export function PrepareDays({ ids, auto }: { ids: string[]; auto?: boolean }) {
+/** Writes the day's tasks as soon as the Today page opens. */
+export function PrepareDays({ ids }: { ids: string[] }) {
   const { busy, error, run, router } = useAction();
   const asked = useRef(false);
   const timer = useRef<ReturnType<typeof setInterval>>(undefined);
@@ -19,11 +19,10 @@ export function PrepareDays({ ids, auto }: { ids: string[]; auto?: boolean }) {
     if (problem) { router.refresh(); throw problem; }
   });
   useEffect(() => {
-    if (auto && !asked.current) { asked.current = true; prepare(); }
+    if (!asked.current) { asked.current = true; prepare(); }
     return () => clearInterval(timer.current);
   }, []);
   if (error) return <div className="stack"><Problem>{error}</Problem><div><button className="btn primary" onClick={prepare} disabled={busy}>Try again</button></div></div>;
-  if (!busy && !auto) return <div><button className="btn primary" onClick={prepare}>Get today's tasks</button></div>;
   return <Waiting>Choosing today's tasks and checking the links. This can take a minute.</Waiting>;
 }
 

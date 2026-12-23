@@ -102,9 +102,7 @@ export function Chat({ id, messages, model, plans, recent, draft: initial, docum
   const history = recent.length > 0 && <section className="recent-inline stack tight"><h2>Recent chats</h2><ul className="list">{recent.map((c) => <li key={c.id}><Link href={`/c/${c.id}`}>{c.title}</Link></li>)}</ul></section>;
   const problems = <><Problem>{error}</Problem><Problem>{attach.error}</Problem></>;
 
-  // With plans, a new chat opens on today's work and the message box waits below, as in any chat.
-  if (empty && children) return <div className="chat"><div className="thread home">{children}{history}</div><div className="dock">{problems}{connect}{starters}{composer}</div></div>;
-  if (empty) return <div className="chat empty"><h1>What are we working on?</h1>{problems}{composer}{starters}{connect}{history}</div>;
+  if (empty) return <div className="chat empty"><h1>What are we working on?</h1>{problems}{composer}{starters}{connect}{children}{history}</div>;
 
   return <div className="chat">
     <div className="chat-top"><DeleteChat id={id} /></div>
