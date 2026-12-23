@@ -1,17 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { streamReply, type Message } from "./ai";
-import { FOCUS, getActivePlans, getPlans, getSettings, getTasks, isId, setActive, type Day } from "./data";
+import { FOCUS, getActivePlans, getChanges, getPlans, getSettings, getTasks, isId, setActive, type Day } from "./data";
 import { query, tx } from "./db";
 import { addNote, readContext } from "./documents";
 import { UserError } from "./errors";
 import { dayNames, describeDays, parseReply, type Action } from "./proposal";
 import { formatDate, today } from "./schedule";
 import { loadSkills } from "./skills";
-import { changePlan, editPlan, learner, savePlan, startedDays } from "./tutor";
+import { changePlan, editPlan, learner, savePlan, startedDays, undoChange } from "./tutor";
 
-export type ChatMessage = { id: string; role: "user" | "assistant"; content: string; attachments: { id: string; name: string }[]; result: { kind: "plan" | "change"; title: string; plan: string } | null; outcomes: Outcome[] };
-/** What came of an action. A delete has only been asked for: the plan goes once they press the button. */
-export type Outcome = { do: Action["do"]; plan?: string; title?: string; on?: boolean; changed?: boolean; error?: string };
+export type ChatMessage = { id: string; role: "user" | "assistant"; content: string; attachments: { id: string; name: string }[]; result: { kind: "plan" | "change"; title: string; plan: string; version?: string } | null; outcomes: Outcome[] };
+/** What came of an action. `version` is what undoes it. A delete has only been asked for: the plan goes once they press the button. */
+export type Outcome = { do: Action["do"]; plan?: string; title?: string; on?: boolean; changed?: boolean; version?: string; error?: string };
 
 export const recentChats = () => query<{ id: string; title: string }>(`select id, title from chats order by updated_at desc limit 12`);
 export async function getChat(id: string) {
@@ -73,8 +73,9 @@ export async function reply(chatId: string | undefined, message: string, replace
   const attachments = [...(replaced[0]?.attachments ?? []), ...added];
   const withNames = (text: string, files: { name: string }[]) => (files.length ? `[Attached: ${files.map((f) => f.name).join(", ")}]\n${text}` : text);
   const existing = new Set((await getPlans()).map((p) => p.id));
+  const undone = new Set([...(await getChanges()).values()].flatMap((c) => c.undone));
   const history: Message[] = (chat?.messages ?? []).slice(0, replaced.length ? -replaced.length : undefined).slice(-30).map((m) => ({
-    role: m.role, content: [withNames(m.content, m.attachments), ...(m.result ? [`(${m.result.kind === "plan" ? "This plan was saved" : "This change was saved"}: ${m.result.title})`] : []), ...m.outcomes.map((o) => describeOutcome(o, existing))].join("\n\n"),
+    role: m.role, content: [withNames(m.content, m.attachments), ...(m.result ? [`(${m.result.kind === "plan" ? "This plan was saved" : "This change was saved"}: ${m.result.title}${undone.has(m.result.version ?? "") ? ". It was undone later" : ""})`] : []), ...m.outcomes.map((o) => describeOutcome(o, existing, undone))].join("\n\n"),
   }));
   while (history[0]?.role === "assistant") history.shift();
   const response = await streamReply(await instructions(id, added.map((d) => d.id)), [...history, { role: "user", content: withNames(message, attachments) }], async (text, complete) => {
@@ -93,11 +94,11 @@ export async function reply(chatId: string | undefined, message: string, replace
   return response;
 }
 
-function describeOutcome(o: Outcome, existing: Set<string>) {
+function describeOutcome(o: Outcome, existing: Set<string>, undone: Set<string>) {
   const name = o.title ? `"${o.title}"` : "the plan";
   if (o.error) return `(Not done, ${o.do} ${name}: ${o.error})`;
   if (o.do === "delete") return existing.has(o.plan!) ? `(Waiting for them to press Delete for ${name}. It still exists.)` : `(${name} was deleted.)`;
-  return `(Done: ${{ save: `saved ${o.changed ? "the change to " : ""}${name}${o.on ? " and switched it on" : ""}`, on: `switched ${name} on`, off: `switched ${name} off`, edit: `updated ${name}` }[o.do]})`;
+  return `(Done: ${{ save: `saved ${o.changed ? "the change to " : ""}${name}${o.on ? " and switched it on" : ""}`, on: `switched ${name} on`, off: `switched ${name} off`, edit: `updated ${name}`, undo: `undid the latest change to ${name}` }[o.do]}${undone.has(o.version ?? "") ? ". It was undone later" : ""})`;
 }
 
 /** Finds a plan by the start of its id, or by its exact title. */
@@ -128,7 +129,8 @@ async function carryOut(chatId: string, timezone?: string) {
       Object.assign(outcome, { plan: plan.id, title: plan.title });
       if (action.do === "on") await switchOn(plan.id, zone);
       else if (action.do === "off") await setActive(plan.id, false, zone);
-      else if (action.do === "edit") { await editPlan(plan.id, action); outcome.title = action.title ?? plan.title; }
+      else if (action.do === "edit") { outcome.version = await editPlan(plan.id, action); outcome.title = action.title ?? plan.title; }
+      else if (action.do === "undo") { await undoChange(plan.id); outcome.title = (await getPlans()).find((p) => p.id === plan.id)?.title; }
     } catch (error) {
       if (!(error instanceof UserError)) console.error("[chat] action failed", error);
       outcome.error = error instanceof UserError ? error.message : "Something went wrong. Try again.";
@@ -163,7 +165,7 @@ export async function approve(chatId: string, messageId?: string, title?: string
   const [claimed] = await query(`update chat_messages set started_at = now() where id = $1::bigint and result is null and (started_at is null or started_at < now() - interval '1 minute') returning id`, [message.id]);
   if (!claimed) throw new UserError("This is already being saved.", 409);
   try {
-    let id: string;
+    let id: string, version: string | undefined;
     if (proposal.kind === "plan") {
       id = await savePlan(proposal, chatId);
       await query(`update settings set minutes_per_day = $1, weekdays = $2::jsonb`, [proposal.minutes, JSON.stringify(proposal.weekdays)]);
@@ -172,11 +174,11 @@ export async function approve(chatId: string, messageId?: string, title?: string
       id = (await findPlan(proposal.plan)).id;
       const [worked] = await query(`select 1 from tasks t join days d on d.id = t.day_id where d.plan_id = $1 and t.done_at > (select created_at from chat_messages where id = $2::bigint) limit 1`, [id, message.id]);
       if (worked) throw new UserError("You've finished work in this plan since this was suggested. Ask for an updated version.");
-      await changePlan(id, proposal, chatId);
+      version = await changePlan(id, proposal, chatId);
     }
     const [plan] = await query<{ title: string }>(`select title from plans where id = $1`, [id]);
-    await query(`update chat_messages set result = $2::jsonb where id = $1::bigint`, [message.id, JSON.stringify({ kind: proposal.kind, title: plan.title, plan: id })]);
-    return { plan: id, title: plan.title, changed: proposal.kind === "change" };
+    await query(`update chat_messages set result = $2::jsonb where id = $1::bigint`, [message.id, JSON.stringify({ kind: proposal.kind, title: plan.title, plan: id, version })]);
+    return { plan: id, title: plan.title, changed: proposal.kind === "change", version };
   } catch (error) {
     await query(`update chat_messages set started_at = null where id = $1::bigint`, [message.id]).catch(() => {});
     throw error;

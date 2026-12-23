@@ -17,7 +17,7 @@ export type Proposal = PlanProposal | ChangeProposal | { kind: "unreadable" };
  */
 export type Action =
   | { do: "save"; title?: string; on: boolean }
-  | { do: "on" | "off" | "delete"; plan: string }
+  | { do: "on" | "off" | "undo" | "delete"; plan: string }
   | { do: "edit"; plan: string; title?: string; summary?: string; focus?: Focus; minutes?: number; weekdays?: number[] };
 
 export const MAX_DAYS = 60;
@@ -39,7 +39,7 @@ function readAction(data: any): Action | undefined {
   const kind = string(data?.do, 20).toLowerCase();
   if (kind === "save") return { do: kind, title, on: data.on === true };
   if (!plan) return;
-  if (kind === "on" || kind === "off" || kind === "delete") return { do: kind, plan };
+  if (kind === "on" || kind === "off" || kind === "undo" || kind === "delete") return { do: kind, plan };
   if (kind !== "edit") return;
   const edit = { title, summary: string(data.summary, 600) || undefined, focus: readFocus(data.focus), minutes: number(data.minutes, 10, 480), weekdays: readWeekdays(data.days) };
   return Object.values(edit).some(Boolean) ? { do: kind, plan, ...edit } : undefined;

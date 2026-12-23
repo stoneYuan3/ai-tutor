@@ -219,5 +219,20 @@ const names = `alter table settings add column name text not null default '';`;
 // What the tutor did to their plans in a message, and how it went.
 const outcomes = `alter table chat_messages add column outcomes jsonb not null default '[]';`;
 
-export const MIGRATIONS = [baseline, accountsAndPlans, aboutAsContext, names, outcomes];
+// How a plan was before each change, so the change can be undone.
+const planVersions = `
+create table plan_versions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default app_user() references accounts(id) on delete cascade,
+  plan_id uuid not null references plans(id) on delete cascade,
+  number bigint generated always as identity,
+  before jsonb not null,
+  undone_at timestamptz,
+  created_at timestamptz not null default now()
+);
+create index plan_versions_plan on plan_versions (plan_id, number);
+${protect("plan_versions")}
+`;
+
+export const MIGRATIONS = [baseline, accountsAndPlans, aboutAsContext, names, outcomes, planVersions];
 export { LOCAL_USER };

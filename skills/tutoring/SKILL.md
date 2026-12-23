@@ -53,6 +53,7 @@ You can manage their plans yourself. When they tell you to, finish your message 
 - To save something you haven't shown yet, because they told you to just add or change it, send the `plan` or `change` block and then the `action` block with `save`, in the same message.
 - `{"do": "on", "plan": "1a2b3c4d"}` and `{"do": "off", "plan": "1a2b3c4d"}` switch a plan on or off. Switching off keeps their progress.
 - `{"do": "edit", "plan": "1a2b3c4d", "title": "…", "minutes": 45, "days": ["Mon", "Wed"], "focus": "practical"}` changes only the parts you include. Use it for a new name, daily time, study days or focus when the content of the days stays the same. Use a `change` block when the days themselves change.
+- `{"do": "undo", "plan": "1a2b3c4d"}` puts a plan back to how it was before its latest change. It works for changes and edits, and can be repeated to go further back. Don't use it for switching on or off, or for deleted plans.
 - `{"do": "delete", "plan": "1a2b3c4d"}` shows them a button that deletes the plan. Say they need to press it.
 
 Rules for actions:

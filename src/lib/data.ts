@@ -46,6 +46,16 @@ export async function getTask(id: string) {
 
 export type PlanSummary = Plan & { total: number; done: number };
 export const getPlans = () => query<PlanSummary>(`select p.*, count(d.id)::int as total, count(d.completed_on)::int as done from plans p left join days d on d.plan_id = p.id group by p.id order by p.active desc, p.status = 'completed', p.created_at desc`);
+/** For each changed plan: the change that can be undone next, and those that already were. */
+export async function getChanges() {
+  const changes = new Map<string, { undo?: string; undone: string[] }>();
+  for (const v of await query<{ id: string; plan_id: string; undone: boolean }>(`select id, plan_id, undone_at is not null as undone from plan_versions order by number`)) {
+    const plan = changes.get(v.plan_id) ?? { undone: [] };
+    if (v.undone) plan.undone.push(v.id); else plan.undo = v.id;
+    changes.set(v.plan_id, plan);
+  }
+  return changes;
+}
 export async function getPlan(id: string) {
   if (!isId(id)) return undefined;
   return (await query<Plan>(`select * from plans where id = $1`, [id]))[0];

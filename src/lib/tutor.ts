@@ -51,29 +51,80 @@ export const savePlan = (p: PlanProposal, chat: string) => tx(async (q) => {
 export const startedDays = async (q: Query = query) => new Set((await q<{ day_id: string }>(
   `select distinct day_id from tasks where done_at is not null or feedback is not null or draft <> '{}'::jsonb`)).map((r) => r.day_id));
 
-/** Applies an approved change: the days that haven't been started are replaced by the new ones. */
-export async function changePlan(id: string, p: ChangeProposal, chat: string) {
+type Before = { plan: Pick<Plan, "title" | "summary" | "focus" | "minutes_per_day" | "weekdays">; kept: string[]; days?: { title: string; objective: string; intro: string; tasks: any[] }[] };
+
+const TASK_FIELDS = "kind, device, title, minutes, brief, lesson_topic, lesson, resources, look_for, criteria, questions";
+
+/** Remembers a plan as it is now. `replaced` are the days a change is about to remove. */
+async function remember(q: Query, plan: Plan, kept: string[] = [], replaced?: Day[]) {
+  const { title, summary, focus, minutes_per_day, weekdays } = plan;
+  const tasks = replaced?.length ? await q(`select day_id, ${TASK_FIELDS} from tasks where day_id::text in (select jsonb_array_elements_text($1::jsonb)) order by position`, [JSON.stringify(replaced.map((d) => d.id))]) : [];
+  const before: Before = { plan: { title, summary, focus, minutes_per_day, weekdays }, kept, days: replaced?.map((d) => ({ title: d.title, objective: d.objective, intro: d.intro, tasks: tasks.filter((t) => t.day_id === d.id) })) };
+  const [{ id }] = await q<{ id: string }>(`insert into plan_versions (plan_id, before) values ($1, $2::jsonb) returning id`, [plan.id, JSON.stringify(before)]);
+  return id;
+}
+
+/** Puts a plan back to how it was before its latest change. Work done since then is never thrown away. */
+export async function undoChange(id: string, version?: string) {
   await tx(async (q) => {
+    const [plan] = await q<Plan>(`select * from plans where id = $1 for update`, [id]);
+    if (!plan) throw new UserError("That plan no longer exists.", 404);
+    const [latest] = await q<{ id: string; before: Before }>(`select id, before from plan_versions where plan_id = $1 and undone_at is null order by number desc limit 1`, [id]);
+    if (!latest) throw new UserError("There's no change to undo in this plan.");
+    if (version && latest.id !== version) throw new UserError("This plan has changed again since. Undo the newer change first.");
+    const { plan: old, kept, days } = latest.before;
+    if (days) {
+      const started = await startedDays(q);
+      const now = await q<Day>(`select * from days where plan_id = $1 order by position`, [id]);
+      const added = now.filter((d) => !kept.includes(d.id));
+      if (added.some((d) => d.completed_on || started.has(d.id))) throw new UserError("You've already worked on the new days, so this can't be undone. Tell your tutor what to change instead.");
+      for (const day of added) await q(`delete from days where id = $1`, [day.id]);
+      for (const [i, day] of days.entries()) {
+        const [{ id: dayId }] = await q<{ id: string }>(`insert into days (plan_id, position, title, objective, intro) values ($1,$2,$3,$4,$5) returning id`, [id, now.length - added.length + i, day.title, day.objective, day.intro]);
+        await q(`insert into tasks (day_id, position, ${TASK_FIELDS}) select $1::uuid, (row_number() over ())::int - 1, ${TASK_FIELDS} from jsonb_populate_recordset(null::tasks, $2::jsonb)`, [dayId, JSON.stringify(day.tasks)]);
+      }
+      // Adding days reopens a finished plan, so taking them away finishes it again.
+      await q(`update plans set status = case when x.open then 'open' else 'completed' end, active = active and x.open from (select exists (select 1 from days where plan_id = $1 and completed_on is null) as open) x where id = $1`, [id]);
+    }
+    await q(`update plans set title = $2, summary = $3, focus = $4, minutes_per_day = $5, weekdays = $6::jsonb where id = $1`, [id, old.title, old.summary, old.focus, old.minutes_per_day, JSON.stringify(old.weekdays)]);
+    await q(`update plan_versions set undone_at = now() where id = $1`, [latest.id]);
+  });
+  await schedulePlan(id);
+}
+
+/** Applies an approved change: the days that haven't been started are replaced by the new ones. Returns the id to undo it with. */
+export async function changePlan(id: string, p: ChangeProposal, chat: string) {
+  const version = await tx(async (q) => {
     const [plan] = await q<Plan>(`select * from plans where id = $1 for update`, [id]);
     if (!plan) throw new UserError("That plan no longer exists.", 404);
     const started = await startedDays(q);
     const days = await q<Day>(`select * from days where plan_id = $1 order by position`, [id]);
     const kept = days.filter((d) => d.completed_on || started.has(d.id));
+    const version = await remember(q, plan, kept.map((d) => d.id), days.filter((d) => !kept.includes(d)));
     for (const day of days) if (!kept.includes(day)) await q(`delete from days where id = $1`, [day.id]);
     for (const [i, day] of kept.entries()) await q(`update days set position = $2 where id = $1`, [day.id, i]);
     await addDays(q, id, kept.length, p.milestones.slice(0, MAX_DAYS));
     await q(`update plans set title = $2, summary = $3, focus = $4, minutes_per_day = $5, weekdays = $6::jsonb, status = 'open' where id = $1`,
       [id, p.title ?? plan.title, p.summary ?? plan.summary, p.focus ?? plan.focus, p.minutes ?? plan.minutes_per_day, JSON.stringify(p.weekdays ?? plan.weekdays)]);
     await q(`insert into plan_documents (plan_id, document_id) select $1::uuid, id from documents where chat_id = $2::uuid on conflict do nothing`, [id, chat]);
+    return version;
   });
   await schedulePlan(id);
+  return version;
 }
 
-/** Changes a plan's name, time, days or focus and leaves its content alone. */
+/** Changes a plan's name, time, days or focus and leaves its content alone. Returns the id to undo it with. */
 export async function editPlan(id: string, p: { title?: string; summary?: string; focus?: Focus; minutes?: number; weekdays?: number[] }) {
-  await query(`update plans set title = coalesce($2, title), summary = coalesce($3, summary), focus = coalesce($4, focus), minutes_per_day = coalesce($5, minutes_per_day), weekdays = coalesce($6::jsonb, weekdays) where id = $1`,
-    [id, p.title ?? null, p.summary ?? null, p.focus ?? null, p.minutes ?? null, p.weekdays ? JSON.stringify(p.weekdays) : null]);
+  const version = await tx(async (q) => {
+    const [plan] = await q<Plan>(`select * from plans where id = $1 for update`, [id]);
+    if (!plan) throw new UserError("That plan no longer exists.", 404);
+    const version = await remember(q, plan);
+    await q(`update plans set title = coalesce($2, title), summary = coalesce($3, summary), focus = coalesce($4, focus), minutes_per_day = coalesce($5, minutes_per_day), weekdays = coalesce($6::jsonb, weekdays) where id = $1`,
+      [id, p.title ?? null, p.summary ?? null, p.focus ?? null, p.minutes ?? null, p.weekdays ? JSON.stringify(p.weekdays) : null]);
+    return version;
+  });
   if (p.weekdays) await schedulePlan(id);
+  return version;
 }
 
 /** Loads a plan file, with its progress if it has any. Links are checked again, since the file may be old. */

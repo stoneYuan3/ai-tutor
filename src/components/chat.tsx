@@ -12,7 +12,7 @@ import { PlanSwitch, zone } from "./plans";
 import { Prose } from "./prose";
 import { ACCEPT, LONG_PASTE, readFile } from "./read-file";
 
-type PlanInfo = { id: string; title: string; active: boolean };
+type PlanInfo = { id: string; title: string; active: boolean; undo?: string; undone?: string[] };
 type Attachment = { id: string; name: string; cut?: boolean };
 type Props = {
   id?: string; messages: ChatMessage[]; model?: ActiveModel; plans: PlanInfo[]; recent: { id: string; title: string }[];
@@ -34,6 +34,7 @@ export function Chat({ id, messages, model, plans, recent, draft: initial, docum
   const last = messages.at(-1);
   const empty = !messages.length && !live;
   const newest = messages.findLast((m) => m.role === "assistant" && parseReply(m.content).proposal);
+  const lastSaved = messages.findLastIndex((m) => m.result?.kind === "plan");
   const settled = !!last && (!!last.result || last.outcomes.length > 0); // it changed their plans, so it can't be replaced
 
   useEffect(() => { setLive(undefined); }, [last?.id]);
@@ -108,13 +109,13 @@ export function Chat({ id, messages, model, plans, recent, draft: initial, docum
   return <div className="chat">
     <div className="chat-top"><DeleteChat id={id} /></div>
     <div className="thread" aria-live="polite">
-      {(live?.replace ? messages.slice(0, -2) : messages).map((m) => <Bubble key={m.id} role={m.role} content={m.content} files={m.attachments}
-        after={m.role === "assistant" && <Outcomes message={m} plans={plans} />}
+      {(live?.replace ? messages.slice(0, -2) : messages).map((m, i) => <Bubble key={m.id} role={m.role} content={m.content} files={m.attachments}
+        after={m.role === "assistant" && <Outcomes message={m} writing={!!live} plans={plans} />}
         actions={m.role === "assistant" ? <>
           <Copy text={parseReply(m.content).text} />
           {m === last && !live && !settled && <button className="icon-btn" title="Try again" aria-label="Try again" disabled={busy} onClick={() => ask(messages.at(-2)!.content, true)}><Icon name="retry" size={18} /></button>}</>
           : m === messages.at(-2) && !live && !settled && <button className="icon-btn" title="Edit" aria-label="Edit" disabled={busy} onClick={() => { setEditing(true); suggest(m.content); }}><Icon name="edit" size={18} /></button>}>
-        {(proposal) => <Overview chatId={id!} message={m} proposal={proposal} newest={m === newest} last={m === last && !live} writing={!!live} plans={plans} retry={() => ask("The overview didn't come through. Please send it again.", false)} />}
+        {(proposal) => <Overview chatId={id!} message={m} proposal={proposal} newest={m === newest} saved={i < lastSaved} last={m === last && !live} writing={!!live} plans={plans} retry={() => ask("The overview didn't come through. Please send it again.", false)} />}
       </Bubble>)}
       {live && <><Bubble role="user" content={live.question} files={live.files} />
         {live.reply ? <Bubble role="assistant" content={live.reply} after={/```action/.test(live.reply) && <Waiting>Updating your plans</Waiting>}>{() => /```action/.test(live.reply) ? null : <Waiting>{`Writing the overview${count(live.reply)}`}</Waiting>}</Bubble> : <Waiting>Thinking</Waiting>}</>}
@@ -136,30 +137,39 @@ function Copy({ text }: { text: string }) {
   return <button className="icon-btn" title="Copy" aria-label={done ? "Copied" : "Copy"} onClick={() => navigator.clipboard?.writeText(text).then(() => { setDone(true); setTimeout(() => setDone(false), 1500); }, () => {})}><Icon name={done ? "check" : "copy"} size={18} /></button>;
 }
 
-const DONE: Record<Outcome["do"], string> = { save: "Saved to your plans", on: "Switched on", off: "Switched off", edit: "Updated", delete: "Deleted" };
+const DONE: Record<Outcome["do"], string> = { save: "Saved to your plans", on: "Switched on", off: "Switched off", edit: "Updated", undo: "Latest change undone", delete: "Deleted" };
 
 /** What the tutor did to their plans in this message, as the app recorded it. */
-function Outcomes({ message, plans }: { message: ChatMessage; plans: PlanInfo[] }) {
+function Outcomes({ message, writing, plans }: { message: ChatMessage; writing: boolean; plans: PlanInfo[] }) {
   const { actions } = parseReply(message.content);
   if (!actions) return null;
   if (!message.outcomes.length) return <p className="soft small">{actions === "unreadable" ? "This didn't come through properly, so your plans weren't changed. Ask again." : "The reply was cut short, so your plans weren't changed."}</p>;
   // An overview saved in the same message already says so on its card.
   const shown = message.outcomes.filter((o) => o.error || o.do !== "save" || o.plan !== message.result?.plan);
-  return shown.length ? <ul className="outcomes">{shown.map((o, i) => <OutcomeRow key={i} outcome={o} plan={plans.find((p) => p.id === o.plan)} />)}</ul> : null;
+  return shown.length ? <ul className="outcomes">{shown.map((o, i) => <OutcomeRow key={i} outcome={o} writing={writing} plan={plans.find((p) => p.id === o.plan)} />)}</ul> : null;
 }
 
-function OutcomeRow({ outcome: o, plan }: { outcome: Outcome; plan?: PlanInfo }) {
+/** Undoes the change this message made, while it's still the plan's latest one. */
+function Undo({ plan, version, writing }: { plan?: PlanInfo; version?: string; writing: boolean }) {
+  const { busy, error, run } = useAction();
+  if (!plan || !version) return null;
+  if (plan.undone?.includes(version)) return <p className="soft small">This change was undone.</p>;
+  if (plan.undo !== version) return null;
+  return <><div><button className="link" disabled={busy || writing} onClick={() => run(() => send("POST", `/api/plans/${plan.id}/undo`, { version }))}>Undo this change</button></div><Problem>{error}</Problem></>;
+}
+
+function OutcomeRow({ outcome: o, plan, writing }: { outcome: Outcome; writing: boolean; plan?: PlanInfo }) {
   const { busy, error, run } = useAction();
   const title = plan?.title ?? o.title ?? "Your plan";
   if (o.error) return <li><span className="task-title">{o.title ?? "Not done"}</span><span className="error">{o.error}</span></li>;
   if (o.do === "delete" && plan) return <li><span className="task-title">Delete {title}?</span><span className="soft small">Its tasks and your answers go too. This can&apos;t be undone.</span>
     <div className="row"><button className="btn" disabled={busy} onClick={() => run(() => send("DELETE", `/api/plans/${plan.id}`))}>Delete plan</button><Link className="btn" href={`/plans/${plan.id}`}>See the plan</Link></div><Problem>{error}</Problem></li>;
   return <li><span className="task-title">{title}</span><span className="soft small">{o.changed ? "Changes saved" : DONE[o.do]}{!plan && o.do !== "delete" ? ". This plan has since been deleted." : ""}</span>
-    {plan && <div className="row"><PlanSwitch id={plan.id} title={plan.title} active={plan.active} /><Link className="btn" href={`/plans/${plan.id}`}>See the plan</Link></div>}</li>;
+    {plan && <div className="row"><PlanSwitch id={plan.id} title={plan.title} active={plan.active} /><Link className="btn" href={`/plans/${plan.id}`}>See the plan</Link></div>}<Undo plan={plan} version={o.version} writing={writing} /></li>;
 }
 
 /** The plan or change the tutor proposes, laid out for approval. It can be approved until a newer one takes its place, but not while a reply is being written, since that may be the newer one. */
-function Overview({ chatId, message, proposal, newest, last, writing, plans, retry }: { chatId: string; message: ChatMessage; proposal: Proposal; newest: boolean; last: boolean; writing: boolean; plans: PlanInfo[]; retry: () => void }) {
+function Overview({ chatId, message, proposal, newest, saved, last, writing, plans, retry }: { chatId: string; message: ChatMessage; proposal: Proposal; newest: boolean; saved: boolean; last: boolean; writing: boolean; plans: PlanInfo[]; retry: () => void }) {
   const { busy, error, run } = useAction();
   const { result } = message;
   const save = () => run(() => send("POST", `/api/chats/${chatId}`, { message: message.id }));
@@ -176,8 +186,8 @@ function Overview({ chatId, message, proposal, newest, last, writing, plans, ret
     {isPlan && proposal.learned && !result && <p className="soft small">Also adds to what your tutor knows about you: {proposal.learned}</p>}
     {result && <div className="stack"><p>{isPlan ? "Saved to your plans." : "Your plan is updated."}{isPlan && target && !target.active ? " It's off until you switch it on." : ""}</p>
       {target ? <div className="row"><PlanSwitch id={target.id} title={target.title} active={target.active} /><Link className="btn" href={`/plans/${target.id}`}>See the plan</Link>{target.active && <Link className="btn" href="/today">Go to today's tasks</Link>}</div>
-        : <p className="soft small">This plan has since been deleted.</p>}</div>}
-    {!newest && !result && isPlan && <><Problem>{error}</Problem><div><button className="link" disabled={busy || writing} onClick={save}>Save this version instead</button></div></>}
+        : <p className="soft small">This plan has since been deleted.</p>}<Undo plan={target} version={result.version} writing={writing} /></div>}
+    {!newest && !result && isPlan && <><Problem>{error}</Problem><div><button className="link" disabled={busy || writing} onClick={save}>{saved ? "Save as a separate plan" : "Save this version instead"}</button></div></>}
     {newest && !result && <><Problem>{error}</Problem>
       <div className="row"><button className="btn primary" disabled={busy || writing} onClick={save}>{isPlan ? "Approve plan" : "Approve changes"}</button><span className="soft small">{isPlan ? "Or say \"add it\", or what you'd change." : "Or say \"do it\", or what you'd change."}</span></div></>}
   </div>;
