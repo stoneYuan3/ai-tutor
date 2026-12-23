@@ -50,19 +50,19 @@ test("DeepSeek models search with DeepSeek's own service and the same key, whate
   assert.equal(used(), "model,deepseek,model"); assert.equal(calls[1].key, "Bearer key-deepseek");
   assert.match(JSON.stringify(calls[2].body.messages), /It is version 9/);
   assert.match(JSON.stringify(calls[0].body.messages), /training knowledge may be out of date/);
-  assert.deepEqual(read.looked, ["the web for “prisma version”"]); assert.match(read.text, /It's \[9\]/);
+  assert.deepEqual(read.looked, [{ kind: "search", text: "prisma version" }]); assert.match(read.text, /It's \[9\]/);
 });
 
 test("a model without search uses a backup only if they chose one", async () => {
   answer = lookThen('{"search":"x"}', "Done.");
   await choose("custom", "off");
-  await ask(); assert.equal(used(), "model"); assert.match(JSON.stringify(calls[0].body.messages), /no search of its own/);
+  assert.match(await ask(), /Done\./); assert.equal(used(), "model,model"); assert.match(JSON.stringify(calls[0].body.messages), /no search of its own/); assert.match(JSON.stringify(calls[1].body.messages), /can't look that up/);
   for (const [backup, key] of [["tavily", "Bearer tvly"], ["deepseek", "Bearer key-deepseek"]]) {
     calls = []; await choose("custom", backup); await ask();
     assert.equal(used(), `model,${backup},model`); assert.equal(calls[1].key, key);
   }
-  calls = []; await choose("custom", "tavily", true, null); await ask(); assert.equal(used(), "model", "no key, no search");
-  for (const provider of ["custom", "deepseek"]) { calls = []; await choose(provider, "tavily", false); await ask(); assert.equal(used(), "model", "switched off"); assert.match(JSON.stringify(calls[0].body.messages), /turned web search off/); }
+  calls = []; await choose("custom", "tavily", true, null); await ask(); assert.equal(used(), "model,model", "no key, no search");
+  for (const provider of ["custom", "deepseek"]) { calls = []; await choose(provider, "tavily", false); await ask(); assert.equal(used(), "model,model", "switched off"); assert.match(JSON.stringify(calls[0].body.messages), /turned web search off/); }
 });
 
 test("only addresses that already came up can be opened", async () => {
@@ -114,4 +114,33 @@ test("preparing a day can search first, and earlier source lists aren't shown to
   answer = () => chunk("ok");
   await as(async () => (await streamReply("S", [{ role: "user", content: "a" }, { role: "assistant", content: 'It\'s 9.\n\n```sources\n[{"title":"t","url":"https://x.test"}]\n```' }, { role: "user", content: "b" }], async () => {})).text());
   assert.doesNotMatch(JSON.stringify(calls.at(-1)!.body), /sources|x\.test/);
+});
+
+test("a request is carried out however the model writes it, and never shown as text", async () => {
+  await choose("deepseek");
+  const one = '{"search":"node lts"}', two = `[${one}, {"search":"prisma"}]`;
+  for (const [form, count] of [[`<web> ${two} </web>`, 2], [`<web>\n${two}\n</web>`, 2], [`<web>${two}`, 2], [`\`\`\`web ${two}\`\`\``, 2], [`\`\`\`json\n${two}\n\`\`\``, 2], [`\`\`\`\n${one}\n\`\`\``, 1], [two, 2], [one, 1], [`<tool_call>${two}</tool_call>`, 2], [`\`\`\`web\n${one}\n{"search":"prisma"}\n\`\`\``, 2]] as const) {
+    calls = [];
+    answer = (c) => (service(c) === "deepseek" ? json({ results: [] }) : chunk(JSON.stringify(c.body.messages).includes("FETCHED>>>") ? "All good." : `I'll check.\n${form}`));
+    const text = await ask(), read = parseReply(text);
+    assert.equal(calls.filter((c) => service(c) === "deepseek").length, count, form);
+    assert.equal(read.text.replace(/\s+/g, " "), "I'll check. All good.", form); assert.equal(read.looked?.length, count, form);
+  }
+});
+
+test("examples in an answer aren't mistaken for requests", async () => {
+  await choose("deepseek");
+  for (const text of ['Send this body:\n\n```json\n{"search": "shoes"}\n```\n\nThe server answers with a list.', 'Use `<web>` as a tag, or `{"open": true}`.', 'Set it like this:\n\n```json\n{ "open": true }\n```', "a < b, and [1] is a note {", "```ts\nconst web = [{ a: 1 }];\n```"]) {
+    calls = []; answer = () => chunk(text);
+    assert.equal(await ask(), text); assert.equal(used(), "model", text);
+  }
+});
+
+test("a request that was left hanging isn't mistaken for a search that ran", async () => {
+  const old = 'I\'ll check.\n<web> [{"search": "node"}] </web>';
+  const read = parseReply(old);
+  assert.equal(read.text, "I'll check."); assert.deepEqual(read.looking, [{ kind: "search", text: "node" }]); assert.deepEqual(read.looked, []);
+  await choose("deepseek"); answer = () => chunk("ok");
+  await as(async () => (await streamReply("S", [{ role: "user", content: "a" }, { role: "assistant", content: old }, { role: "user", content: "are you searching?" }], async () => {}, { search: true })).text());
+  assert.match(JSON.stringify(calls[0].body.messages), /never carried out/);
 });

@@ -1,6 +1,7 @@
 import type { Focus } from "./data";
 import { describeRequest, readJsonList, readRequests } from "./github-request";
-import { describeWebRequest, readSources, readWebRequests, type Source } from "./web-request";
+import { tidyBlocks } from "./blocks";
+import { describeWebRequest, readSources, readWebRequests, type Lookup, type Source } from "./web-request";
 
 /**
  * How the tutor shows an overview for approval. It ends its message with a fenced block, "plan" for a new plan
@@ -55,24 +56,26 @@ function readActions(body: string): Action[] | undefined {
 
 const BLOCK = /```(plan|change|action|github|web|sources)[ \t]*\r?\n([\s\S]*?)(?:\n[ \t]*```|$)/g;
 
+const lookups = (block: RegExpMatchArray): Lookup[] => (block[1] === "web" ? readWebRequests(block[2])?.map(describeWebRequest) : readRequests(block[2])?.flatMap(describeRequest).map((text) => ({ kind: "github" as const, text }))) ?? [];
+
 /** Splits a reply into the words to show, what it proposes and what it does. Works on half-finished replies too. */
-export function parseReply(reply: string): { text: string; proposal?: Proposal; actions?: Action[] | "unreadable"; looked?: string[]; looking?: boolean; sources?: Source[] } {
-  const visible = reply.replace(/<think>[\s\S]*?(<\/think>|$)/g, "");
+export function parseReply(reply: string): { text: string; proposal?: Proposal; actions?: Action[] | "unreadable"; looked?: Lookup[]; looking?: Lookup[]; sources?: Source[] } {
+  const visible = tidyBlocks(reply.replace(/<think>[\s\S]*?(<\/think>|$)/g, ""));
   const blocks = [...visible.matchAll(BLOCK)];
   const rest = visible.replace(BLOCK, "");
   // While a reply streams in, hold back an opening fence until it's clear what it is.
-  const opening = rest.match(/(^|\n)`{1,3}(p|pl|pla|plan|c|ch|cha|chan|chang|change|a|ac|act|acti|actio|action|g|gi|git|gith|githu|github|w|we|web|s|so|sou|sour|sourc|source|sources)?\s*$/);
+  const opening = rest.match(/(^|\n)[ \t]*(?:`{1,3}|<)(p|pl|pla|plan|c|ch|cha|chan|chang|change|a|ac|act|acti|actio|action|g|gi|git|gith|githu|github|w|we|web|s|so|sou|sour|sourc|source|sources)?>?\s*$/);
   const insideCode = opening && (rest.slice(0, opening.index).match(/```/g)?.length ?? 0) % 2 === 1;
   const text = (opening && !insideCode ? rest.slice(0, opening.index) : rest).trim();
   const overview = blocks.find((b) => b[1] === "plan" || b[1] === "change");
   const doing = blocks.filter((b) => b[1] === "action").map((b) => readActions(b[2]));
   const looks = blocks.filter((b) => b[1] === "github" || b[1] === "web");
-  const end = looks.at(-1);
+  const end = looks.at(-1), answered = !!end && !!visible.slice(end.index + end[0].length).trim();
   return {
     text, ...(overview ? { proposal: readProposal(overview[1], overview[2]) } : {}),
     ...(doing.length ? { actions: doing.every((d) => d) ? doing.flatMap((d) => d!) : "unreadable" as const } : {}),
-    // What it opened on GitHub or the web, and whether it has yet to say anything about the last of it.
-    ...(end ? { looked: [...new Set(looks.flatMap((b) => (b[1] === "web" ? readWebRequests(b[2])?.map(describeWebRequest) : readRequests(b[2])?.flatMap(describeRequest).map((what) => `${what} on GitHub`)) ?? []))], looking: !visible.slice(end.index + end[0].length).trim() } : {}),
+    // What it looked up, and what it has asked for without having said anything about it yet.
+    ...(end ? { looked: looks.filter((b) => b !== end || answered).flatMap(lookups), ...(answered ? {} : { looking: lookups(end) }) } : {}),
     ...(blocks.at(-1)?.[1] === "sources" ? { sources: readSources(blocks.at(-1)![2]) } : {}),
   };
 }

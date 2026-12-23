@@ -5,7 +5,7 @@ import type { ChatMessage, Outcome } from "@/lib/chat";
 import { FOCUS } from "@/lib/labels";
 import { describeDays, parseReply, type Proposal } from "@/lib/proposal";
 import { formatMinutes } from "@/lib/schedule";
-import { Icon, Inline, Looked, Problem, Sources, Waiting } from "./bits";
+import { Icon, Inline, Looked, Looking, Problem, Sources, Waiting } from "./bits";
 import { send, stream, useAction } from "./client";
 import { ModelPicker, type ActiveModel } from "./model-picker";
 import { PlanSwitch, zone } from "./plans";
@@ -128,7 +128,7 @@ const count = (reply: string) => { const n = reply.match(/"objective"/g)?.length
 function Bubble({ role, content, files, actions, after, live, children }: { role: string; content: string; files?: Attachment[]; actions?: React.ReactNode; after?: React.ReactNode; live?: boolean; children?: (proposal: Proposal) => React.ReactNode }) {
   if (role === "user") return <div className="turn mine">{!!files?.length && <ul className="files">{files.map((f) => <li key={f.id}><span>{f.name}</span></li>)}</ul>}<p className="you">{content}</p>{actions && <div className="turn-actions">{actions}</div>}</div>;
   const { text, proposal, looked, looking, sources } = parseReply(content);
-  return <div className="turn"><div className="stack">{!live && !looking && <Looked at={looked} />}{text && <Prose>{text}</Prose>}{live && looking && <Looked at={looked} busy />}<Sources pages={sources} />{proposal && children?.(proposal)}{after}</div>{actions && <div className="turn-actions">{actions}</div>}</div>;
+  return <div className="turn"><div className="stack"><Looked at={looked} />{text && <Prose>{text}</Prose>}<Looking at={looking} live={live} /><Sources pages={sources} />{proposal && children?.(proposal)}{after}</div>{actions && <div className="turn-actions">{actions}</div>}</div>;
 }
 
 function Copy({ text }: { text: string }) {

@@ -41,7 +41,7 @@ To change a plan they already have, describe what will be different, ask if it l
 {"plan": "1a2b3c4d", "minutes": 45, "milestones": [{"title": "…", "objective": "…"}]}
 ```
 
-If it isn't clear which plan they mean, ask.
+If it isn't clear which plan they mean, ask. A message can hold changes to only one plan. When several plans need changes, look everything up first, say in a line or two what you'd change in each, and send the block for the first. Once they've approved or declined it, send the next.
 
 ## Doing it for them
 

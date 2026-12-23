@@ -14,7 +14,9 @@ export function readWebRequests(body: string): WebRequest[] | undefined {
   });
   return requests?.length && requests.length <= 5 && requests.every((r) => r) ? (requests as WebRequest[]) : undefined;
 }
-export const describeWebRequest = (r: WebRequest) => ("search" in r ? `the web for “${r.search}”` : r.open);
+/** One thing the tutor looked up, for showing to the person. */
+export type Lookup = { kind: "search" | "page" | "github"; text: string };
+export const describeWebRequest = (r: WebRequest): Lookup => ("search" in r ? { kind: "search", text: r.search } : { kind: "page", text: r.open });
 
 /** The pages a model's own search used. The app adds these to the end of a reply. */
 export function readSources(body: string): Source[] {

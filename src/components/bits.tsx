@@ -1,3 +1,5 @@
+import type { Lookup } from "@/lib/web-request";
+
 const paths = {
   attach: "M20 11.5l-8 8a5 5 0 0 1-7-7l8.5-8.5a3.4 3.4 0 0 1 4.8 4.8L10 17a1.7 1.7 0 0 1-2.4-2.4l7.4-7.4", context: "M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5",
   person: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 20a7.5 7.5 0 0 1 15 0", leave: "M10 5H5v14h5M14 8l4 4-4 4M18 12H9",
@@ -16,11 +18,18 @@ export const Tick = ({ done, now }: { done: boolean; now?: boolean }) => (
 );
 export const Waiting = ({ children }: { children: React.ReactNode }) => <div className="wait" role="status"><span className="pulse" /><span>{children}</span></div>;
 export const Problem = ({ children }: { children?: string }) => (children ? <p className="error" role="alert">{children}</p> : null);
-const Page = ({ children }: { children: string }) => (/^https?:/.test(children) ? <a href={children} target="_blank" rel="noreferrer">{children.replace(/^https?:\/\/(www\.)?/, "")}</a> : <>{children}</>);
+const verbs = { search: "Searched the web for", page: "Opened", github: "Checked" }, doing = { search: "Searching the web", page: "Reading pages", github: "Reading GitHub" };
+const Item = ({ of: { kind, text } }: { of: Lookup }) => (kind === "page" ? <a href={text} target="_blank" rel="noreferrer">{text.replace(/^https?:\/\/(www\.)?/, "")}</a> : <>{kind === "search" ? `“${text}”` : `${text} on GitHub`}</>);
 /** What the tutor looked up for a reply, on GitHub or the web. */
-export const Looked = ({ at, busy }: { at?: string[]; busy?: boolean }) => (!at ? null : busy ? <Waiting>{`Checking ${(at.at(-1) ?? "that").replace(/^https?:\/\//, "")}`}</Waiting>
-  : at.length === 1 ? <p className="looked soft small">Checked <Page>{at[0]}</Page></p>
-  : at.length ? <details className="looked soft small"><summary>Checked {at.length} things</summary><ul>{at.map((a) => <li key={a}><Page>{a}</Page></li>)}</ul></details> : null);
+export function Looked({ at = [] }: { at?: Lookup[] }) {
+  const items = at.filter((a, i) => at.findIndex((b) => b.kind === a.kind && b.text === a.text) === i);
+  if (!items.length) return null;
+  if (items.length === 1) return <p className="looked soft small">{verbs[items[0].kind]} <Item of={items[0]} /></p>;
+  return <details className="looked soft small"><summary>{items.every((a) => a.kind === "search") ? `Searched the web for ${items.length} things` : `Looked up ${items.length} things`}</summary><ul>{items.map((a) => <li key={a.kind + a.text}><Item of={a} /></li>)}</ul></details>;
+}
+/** What it's looking up at this moment, or was when the reply ended. */
+export const Looking = ({ at, live }: { at?: Lookup[]; live?: boolean }) => (!at ? null : !live ? <p className="soft small">The reply ended before anything was looked up. Send your message again to retry.</p>
+  : <div className="looking"><Waiting>{at[0] ? doing[at[0].kind] : "Looking that up"}</Waiting>{at.length > 0 && <ul className="soft small">{at.map((a) => <li key={a.kind + a.text}><Item of={a} /></li>)}</ul>}</div>);
 /** The pages a model's own search used. */
 export const Sources = ({ pages }: { pages?: { title: string; url: string }[] }) => (pages?.length ? <details className="looked soft small"><summary>{pages.length === 1 ? "1 source" : `${pages.length} sources`} from the web</summary>
   <ul>{pages.map((p) => <li key={p.url}><a href={p.url} target="_blank" rel="noreferrer">{p.title}</a></li>)}</ul></details> : null);

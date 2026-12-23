@@ -51,7 +51,7 @@ To do it, write at most one short sentence, then a \`web\` block, then stop. The
 [{"search": "prisma latest version release notes"}, {"open": "https://example.com/page-from-the-results"}]
 \`\`\`
 
-Results come with short summaries. Open a page when you need its details. You can only open addresses that came up in the results or that they gave you. Keep personal details out of searches. Don't mention the block or JSON to them.`;
+Write it exactly like that, with the three backticks and the word web. Searches only happen this way, inside your reply. You can't search between messages or in the background, so never say that you're searching, or waiting for results, without sending the block. Results come with short summaries. Open a page when you need its details. You can only open addresses that came up in the results or that they gave you. Keep personal details out of searches. Don't mention the block or JSON to them.`;
 }
 
 async function post(service: Service, key: string, path: string, body: object) {

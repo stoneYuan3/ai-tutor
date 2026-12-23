@@ -9,6 +9,8 @@ import { decrypt } from "./crypto";
 import { query } from "./db";
 import { UserError } from "./errors";
 import { guardedFetch } from "./links";
+import { findRequest, tidyBlocks, type Request } from "./blocks";
+import { parseReply } from "./proposal";
 import { ownAddress, provider, type ProviderId } from "./providers";
 import { howToSearch, markNoSearch, searchNote, searchWith, type NoSearch, type Search } from "./web";
 import { withoutSources, type Source } from "./web-request";
@@ -98,6 +100,7 @@ export async function askJson<S extends z.ZodType>(schema: S, system: string, pr
 const MAX_MATERIAL = 240_000;
 /** Fetches something the model asked for in a fenced block of that name. `known` is everything said and shown so far. */
 export type Tools = Record<string, (request: string, known: string) => Promise<string>>;
+const notHere = async () => "You can't look that up in this conversation. Answer without it, and say so if it matters.";
 type Talk = { signal: AbortSignal; tools?: Tools; search?: boolean; maxLooks?: number };
 
 /** Search that runs inside the model, on the provider's side. */
@@ -118,9 +121,7 @@ function converse(connection: Connection, system: string, messages: Message[], {
   const sources = new Map<string, Source>();
   const cite = (url?: string, title?: string) => { if (url && sources.size < 12 && /^https?:/.test(url)) sources.set(url, { url, title: title || new URL(url).hostname }); };
 
-  async function* turn(history: Message[], search: Search | NoSearch | undefined, tools: Tools): AsyncGenerator<string, [string, string] | undefined> {
-    const names = Object.keys(tools).join("|");
-    const closed = names && new RegExp(`\`\`\`(${names})[ \\t]*\\r?\\n([\\s\\S]*?)\\n[ \\t]*\`\`\``);
+  async function* turn(history: Message[], search: Search | NoSearch | undefined, tools: Tools): AsyncGenerator<string, Request | undefined> {
     const enough = new AbortController();
     const until = AbortSignal.any([signal, enough.signal]);
     const own = typeof search === "object" && search.by === "model";
@@ -137,20 +138,20 @@ function converse(connection: Connection, system: string, messages: Message[], {
         else if (part.type === "tool-call") gap = true; // it searched between two sentences
       }
     }
+    const watch = search !== undefined || Object.keys(tools).length > 0;
+    let shown = 0;
+    // Anything it writes after asking would be a guess at the answer, so its turn ends there. Requests are passed on in one form, however it wrote them.
+    const ask = ({ kind, body }: Request): string => `${shown ? "\n\n" : ""}\`\`\`${kind}\n${body}\n\`\`\``;
     for await (const part of words()) {
-      const before = text.length;
       text += part;
-      const look = closed && text.match(closed);
-      if (!look) { yield part; continue; }
-      // Anything it writes after asking would be a guess at the answer, so its turn ends here.
-      const end = look.index! + look[0].length;
-      enough.abort();
-      if (end > before) yield text.slice(before, end);
-      return [look[1], look[2]];
+      const { safe, request } = watch ? findRequest(text, false) : { safe: text.length };
+      if (safe > shown) { const next = text.slice(shown, safe); shown = safe; yield request ? next.trimEnd() : next; }
+      if (request) { enough.abort(); yield ask(request); return request; }
     }
     if (failure && !signal.aborted) throw failure;
-    const open = names && !signal.aborted && text.match(new RegExp(`\`\`\`(${names})[ \\t]*\\r?\\n([^\`]+)$`)); // it forgot to close the block
-    if (open) { yield "\n```"; return [open[1], open[2]]; }
+    const { safe, request } = watch && !signal.aborted ? findRequest(text, true) : { safe: text.length };
+    if (safe > shown) { const next = text.slice(shown, safe); shown = safe; yield next; }
+    if (request) { yield ask(request); return request; }
   }
 
   async function* steps(): AsyncGenerator<{ text: string } | { looking: string }> {
@@ -158,7 +159,7 @@ function converse(connection: Connection, system: string, messages: Message[], {
     let material = 0, search = maySearch ? await howToSearch(connection) : undefined;
     for (let looks = 0; ; looks++) {
       const tools: Tools = { ...given, ...(typeof search === "object" && search.by === "app" ? { web: searchWith(search) } : {}) };
-      let said = "", request: [string, string] | undefined;
+      let said = "", request: Request | undefined;
       try {
         const words = turn(history, search, tools);
         for (let next = await words.next(); ; next = await words.next()) {
@@ -177,10 +178,10 @@ function converse(connection: Connection, system: string, messages: Message[], {
       }
       if (!request || signal.aborted) return;
       if (looks === maxLooks) return void (yield { text: "\n\nI couldn't finish looking through that in one go. Ask me about a smaller part of it." });
-      yield { looking: request[0] };
+      yield { looking: request.kind };
       const known = [system, ...history.map((m) => m.content)].join("\n");
       const stopped = new Promise<string>((done) => { if (signal.aborted) done(""); else signal.addEventListener("abort", () => done(""), { once: true }); });
-      const found = (await Promise.race([tools[request[0]](request[1], known), stopped])).slice(0, Math.max(2000, MAX_MATERIAL - material));
+      const found = (await Promise.race([(tools[request.kind] ?? notHere)(request.body, known), stopped])).slice(0, Math.max(2000, MAX_MATERIAL - material));
       if (signal.aborted) return;
       material += found.length;
       const last = looks === maxLooks - 1 || material >= MAX_MATERIAL;
@@ -190,13 +191,16 @@ function converse(connection: Connection, system: string, messages: Message[], {
   return { steps: steps(), sources };
 }
 
+/** An earlier reply, as the model should see it. It mustn't believe that a request it left hanging was ever carried out. */
+const asRecorded = (content: string) => `${withoutSources(tidyBlocks(content)).trimEnd()}${parseReply(content).looking ? "\n\n(This request was never carried out and nothing came back. If it's still needed, send it again now.)" : ""}`;
+
 type Reply = { disconnected?: AbortSignal; tools?: Tools; search?: boolean };
 /** Streams plain text to the browser and saves it once it is complete. With a `disconnected` signal, closing the page or pressing Stop ends the reply early and saves what there is. */
 export async function streamReply(system: string, messages: Message[], save: (text: string, complete: boolean) => Promise<unknown>, { disconnected, tools, search }: Reply = {}) {
   const stop = new AbortController();
   disconnected?.addEventListener("abort", () => stop.abort());
   const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(280_000)]);
-  const talk = converse(await activeConnection(), system, messages.map((m) => ({ ...m, content: withoutSources(m.content) })), { signal, tools, search });
+  const talk = converse(await activeConnection(), system, messages.map((m) => (m.role === "assistant" ? { ...m, content: asRecorded(m.content) } : m)), { signal, tools, search });
   const reader = (async function* () {
     for await (const step of talk.steps) yield "text" in step ? step.text : "\n\n";
     if (talk.sources.size) yield `\n\n\`\`\`sources\n${JSON.stringify([...talk.sources.values()])}\n\`\`\``;

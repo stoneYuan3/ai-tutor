@@ -88,3 +88,9 @@ test("reads what the tutor does itself, and nothing half-finished", () => {
   assert.equal(read.text, "Here."); assert.equal(read.proposal?.kind, "plan"); assert.equal(read.actions?.length, 1);
   for (let i = 5; i <= both.length; i++) assert.equal(parseReply(both.slice(0, i)).text, "Here.", String(i));
 });
+
+test("plans and actions written as tags still work", () => {
+  const read = parseReply('Here.\n<plan>{"title":"T","milestones":[{"title":"A"}]}</plan>\n<action>{"do":"save"}</action>');
+  assert.equal(read.text, "Here."); assert.equal(read.proposal?.kind, "plan"); assert.deepEqual(read.actions, [{ do: "save", title: undefined, on: false }]);
+  assert.equal(parseReply("Hi\n<pla").text, "Hi"); assert.equal(parseReply("Use <action> here").text, "Use <action> here");
+});
