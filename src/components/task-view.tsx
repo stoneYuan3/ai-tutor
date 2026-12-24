@@ -234,18 +234,18 @@ function Submit({ task }: { task: Task }) {
       return reading ? <ReadingQuestion key={q} {...props} /> : <div className="question" key={q}><Explain {...props} label={q} main={false} /></div>; })}</section>;
 
   return <section className="stack wide">
-    {review && (reading ? <details><summary className="soft">Earlier feedback on all your answers</summary><div style={{ marginTop: "1rem" }}>{review}</div></details> : review)}
+    {review && reading && <details><summary className="soft">Earlier feedback on all your answers</summary><div style={{ marginTop: "1rem" }}>{review}</div></details>}
 
     {reading && questions}
     {task.done_at && reading && <div className="stack"><Problem>{error}</Problem><p>This reading is done{stars ? `, with ${stars.got} of ${stars.of} stars` : ""}.{stars && stars.got < stars.of ? " You can come back for the rest any time." : ""}</p>
       <div className="row"><Link className="btn primary" href="/today">Back to today</Link><button className="link" disabled={busy} onClick={() => mark(false)}>Reopen it</button></div></div>}
     {task.done_at && !reading && <>
       <YourWork task={task} draft={draft} />
+      {review}
       <Problem>{error}</Problem>
       <div className="row"><p>This task is done.</p><button className="link" disabled={busy} onClick={() => mark(false)}>Reopen it</button><Link className="btn" href="/today">Back to today</Link></div></>}
     {!task.done_at && <>
       {!reading && questions}
-      {hands && asks && workPassed(task) && <p>Your {mine} passed. {passed < task.questions.length ? "Pass the questions above to finish this task." : ""}</p>}
       <form className="stack" onSubmit={(e) => { e.preventDefault(); submit(); }}>
         {(hands || !asks) && <h2>{f ? "Submit again" : hands ? "Submit your work" : "Check your understanding"}</h2>}
         {hands && <><div className="field"><label htmlFor="link">GitHub link</label><p className="soft small" id="link-help">A repository or branch to review its files as they are now, or a pull request, commit or file.</p>
@@ -255,7 +255,9 @@ function Submit({ task }: { task: Task }) {
         <Problem>{error}</Problem>
         {busy ? <Waiting>One moment</Waiting> : <div className="row">{(hands || !asks) && <button className="btn primary" disabled={!ready}>{hands ? `Get feedback on your ${mine}` : "Get feedback"}</button>}
           <button type="button" className="link" onClick={() => mark(true)}>{reading ? "Mark done without finishing" : "Mark done without feedback"}</button><Saved state={edited === "work" ? state : ""} /></div>}
-      </form></>}
+      </form>
+      {!reading && review}
+      {hands && asks && workPassed(task) && <p>Your {mine} passed. {passed < task.questions.length ? "Pass the questions above to finish this task." : ""}</p>}</>}
   </section>;
 }
 
