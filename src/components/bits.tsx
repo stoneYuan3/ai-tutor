@@ -13,8 +13,8 @@ export function Icon({ name, size = 20 }: { name: keyof typeof paths; size?: num
 }
 /** The first letter of a name or email. */
 export const Avatar = ({ label }: { label: string }) => <span className="avatar" aria-hidden>{[...label.trim()][0]?.toUpperCase()}</span>;
-export const Tick = ({ done, now }: { done: boolean; now?: boolean }) => (
-  <span className={`tick${done ? " done" : now ? " now" : ""}`}>{done && <Icon name="check" size={14} />}<span className="sr">{done ? "Done" : "To do"}</span></span>
+export const Tick = ({ done, part, now }: { done: boolean; part?: boolean; now?: boolean }) => (
+  <span className={`tick${done ? " done" : part ? " part" : now ? " now" : ""}`}>{done && <Icon name="check" size={14} />}<span className="sr">{done ? "Done" : part ? "Partly done" : "To do"}</span></span>
 );
 export const Waiting = ({ children }: { children: React.ReactNode }) => <div className="wait" role="status"><span className="pulse" /><span>{children}</span></div>;
 export const Problem = ({ children }: { children?: string }) => (children ? <p className="error" role="alert">{children}</p> : null);

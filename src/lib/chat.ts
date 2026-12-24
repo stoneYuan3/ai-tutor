@@ -4,6 +4,7 @@ import { FOCUS, getActivePlans, getChanges, getPlans, getSettings, getTasks, isI
 import { query, tx } from "./db";
 import { addNote, readContext } from "./documents";
 import { UserError } from "./errors";
+import { partLabel } from "./progress";
 import { githubAccess, lookUp } from "./github";
 import { dayNames, describeDays, parseReply, type Action } from "./proposal";
 import { formatDate, today } from "./schedule";
@@ -37,7 +38,7 @@ async function describePlans() {
 ${p.summary}
 ${FOCUS[p.focus]}, ${p.minutes_per_day} minutes, ${describeDays(p.weekdays)}
 ${days.filter((d) => d.plan_id === p.id).map((d) => `Day ${d.position + 1} [${d.completed_on ? "done" : started.has(d.id) ? "started" : "can change"}]${d.date && !d.completed_on ? ` ${formatDate(d.date)}` : ""}: ${d.title}`).join("\n")}
-${tasks.length ? `Tasks today: ${tasks.map((t) => `${t.title} (${t.minutes} minutes${t.done_at ? ", done" : ""})`).join("; ")}` : ""}`;
+${tasks.length ? `Tasks today: ${tasks.map((t) => `${t.title} (${t.minutes} minutes${t.done_at ? ", done" : partLabel(t) ? `, ${partLabel(t)}` : ""})`).join("; ")}` : ""}`;
   }));
   return `Today is ${formatDate(active[0]?.now ?? today((await getSettings()).timezone), "long")}.\n\n${parts.join("\n\n")}`;
 }

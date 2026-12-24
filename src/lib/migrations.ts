@@ -236,5 +236,8 @@ ${protect("plan_versions")}
 
 const webSearch = `alter table settings add column web_search boolean not null default true, add column search_backup text not null default 'off', add column search_key text;`;
 
-export const MIGRATIONS = [baseline, accountsAndPlans, aboutAsContext, names, outcomes, planVersions, webSearch];
+// Feedback on each question of a task, by its position.
+const answerChecks = `alter table tasks add column checks jsonb not null default '{}';`;
+
+export const MIGRATIONS = [baseline, accountsAndPlans, aboutAsContext, names, outcomes, planVersions, webSearch, answerChecks];
 export { LOCAL_USER };

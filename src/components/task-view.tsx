@@ -2,7 +2,8 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import type { Draft, Task } from "@/lib/data";
+import type { Check, Draft, Task } from "@/lib/data";
+import { passedQuestions } from "@/lib/progress";
 import { Icon, Inline, kindLabel, Looked, Looking, Problem, Sources, Waiting } from "./bits";
 import { send, stream, useAction } from "./client";
 import { parseReply } from "@/lib/proposal";
@@ -71,7 +72,7 @@ export function TaskView({ task, day, messages }: { task: Task; day: string; mes
       {pick && <button className="quote-btn" style={{ left: pick.x, top: pick.y }} onPointerDown={(e) => e.preventDefault()} onClick={() => {
         setDraft(`> ${pick.text.replace(/\n+/g, "\n> ")}\n\n`); openTutor(); setPick(undefined); getSelection()?.removeAllRanges();
       }}>Ask about this</button>}
-      <button className="btn primary ask-open" ref={opener} onClick={openTutor}>Ask your tutor</button>
+      <button className="btn ask-open" ref={opener} onClick={openTutor}>Ask your tutor</button>
       <Ask id={task.id} initial={messages} open={asking} close={closeTutor} draft={draft} setDraft={setDraft} />
     </div>
   );
@@ -107,43 +108,116 @@ function Lesson({ id, topic, saved }: { id: string; topic: string; saved: string
   </section>;
 }
 
-function Submit({ task }: { task: Task }) {
-  const [draft, setDraft] = useState<Draft>({ answers: task.questions.map((_, i) => task.draft.answers?.[i] ?? ""), work: task.draft.work ?? "", link: task.draft.link ?? "" });
-  const { busy, error, run } = useAction();
-  const first = useRef(true);
-  const result = useRef<HTMLDivElement>(null);
-  const hands = task.kind !== "read";
+/** The latest text of each task in this tab, so going back to a page never shows an older copy. */
+const kept = new Map<string, Draft>();
 
+/** Keeps what they type. It's saved a moment after they stop, and right away when they leave the page or the app. */
+function useDraft(task: Task) {
+  const [draft, setDraft] = useState<Draft>(() => { const from = kept.get(task.id) ?? task.draft; return { answers: task.questions.map((_, i) => from.answers?.[i] ?? ""), work: from.work ?? "", link: from.link ?? "" }; });
+  const [state, setState] = useState<"" | "saving" | "saved" | "failed">("");
+  const latest = useRef(draft), saved = useRef(JSON.stringify(draft)), retry = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const save = async (leaving = false): Promise<boolean> => {
+    clearTimeout(retry.current);
+    const body = JSON.stringify(latest.current);
+    if (body === saved.current) return true;
+    try {
+      await send("PATCH", `/api/tasks/${task.id}`, { draft: latest.current }, { keepalive: leaving && body.length < 20_000 });
+      saved.current = body;
+      if (body === JSON.stringify(latest.current)) setState("saved");
+      return true;
+    } catch { setState("failed"); retry.current = setTimeout(save, 5000); return false; }
+  };
+  const change = (next: Partial<Draft>) => { latest.current = { ...latest.current, ...next }; kept.set(task.id, latest.current); setDraft(latest.current); setState("saving"); };
+  useEffect(() => { const timer = setTimeout(save, 800); return () => clearTimeout(timer); }, [draft]);
   useEffect(() => {
-    if (first.current) { first.current = false; return; }
-    const timer = setTimeout(() => send("PATCH", `/api/tasks/${task.id}`, { draft }).catch(() => {}), 1000);
-    return () => clearTimeout(timer);
-  }, [draft]);
+    const leave = () => { if (document.visibilityState === "hidden") save(true); }, back = () => { save(); };
+    document.addEventListener("visibilitychange", leave); addEventListener("pagehide", leave); addEventListener("online", back);
+    return () => { document.removeEventListener("visibilitychange", leave); removeEventListener("pagehide", leave); removeEventListener("online", back); save(true).then(() => clearTimeout(retry.current)); };
+  }, []);
+  return { draft, change, save, state };
+}
+
+const Saved = ({ state }: { state: string }) => <span className={state === "failed" ? "error small" : "soft small"} role="status">{{ saving: "Saving", saved: "Saved", failed: "Not saved yet. Trying again" }[state] ?? ""}</span>;
+
+function CheckResult({ check, stale }: { check: Check; stale?: boolean }) {
+  return <div className={`review answer ${check.verdict}`} role="status">
+    <h3>{check.verdict === "pass" ? "This answer passes" : "Not there yet"}{stale && <span className="soft small">, before your latest edit</span>}</h3>
+    <Prose compact>{check.comment}</Prose>
+    {check.improve && <div className="stack tight"><p style={{ fontWeight: 550 }}>{check.verdict === "pass" ? "To make it sharper" : "Think about this"}</p><Prose compact>{check.improve}</Prose></div>}
+  </div>;
+}
+
+/** One question with its own feedback. */
+function Question({ task, index, value, onChange, save, state, optional }: { task: Task; index: number; value: string; onChange: (value: string) => void; save: () => Promise<boolean>; state: string; optional: boolean }) {
+  const { busy, error, run } = useAction();
+  const check = task.checks[index], stale = !!check && check.answer !== value.trim(), q = task.questions[index];
+  return <div className="stack question">
+    <div className="field"><label htmlFor={`q${index}`}><Inline>{q}</Inline></label>
+      <textarea id={`q${index}`} value={value} onChange={(e) => onChange(e.target.value)} /></div>
+    {check && !busy && <CheckResult check={check} stale={stale} />}
+    <Problem>{error}</Problem>
+    {busy ? <Waiting>Your tutor is reading this answer</Waiting> : <div className="row">
+      <button type="button" className={check && !stale ? "link" : `btn${optional ? "" : " primary"}`} disabled={!value.trim()} aria-label={`${check ? "Check again" : "Get feedback"}: ${q}`}
+        onClick={() => run(async () => { await save(); await send("POST", `/api/tasks/${task.id}/check`, { question: index, answer: value }); })}>{check ? "Check again" : "Get feedback"}</button>
+      <Saved state={state} /></div>}
+  </div>;
+}
+
+function Submit({ task }: { task: Task }) {
+  const { draft, change, save, state } = useDraft(task);
+  const [edited, setEdited] = useState<number | "work">();
+  const { busy, error, run } = useAction();
+  const result = useRef<HTMLDivElement>(null);
+  const hands = task.kind !== "read", asks = task.questions.length > 0;
 
   const submit = async () => { if (await run(() => send("POST", `/api/tasks/${task.id}/submit`, draft))) setTimeout(() => result.current?.scrollIntoView({ block: "start" }), 300); };
-  const mark = (done: boolean) => run(() => send("PATCH", `/api/tasks/${task.id}`, { done }));
-  const f = task.feedback;
-  return <section className="stack wide">
-    {f && <div ref={result} className={`review ${f.verdict}`} style={{ scrollMarginTop: "1.5rem" }}>
+  const mark = (done: boolean) => run(async () => {
+    if (!(await save())) throw new Error("Your latest text couldn't be saved, so nothing was changed. Check your connection and try again.");
+    await send("PATCH", `/api/tasks/${task.id}`, { done });
+  });
+  const f = task.feedback, passed = passedQuestions(task);
+  const review = f && <div ref={result} className={`review ${f.verdict}`} style={{ scrollMarginTop: "calc(1.5rem + env(safe-area-inset-top))" }}>
       <div className="stack tight"><h2>{f.verdict === "pass" ? "This passes" : "Not there yet"}</h2><p><Inline>{f.summary}</Inline></p></div>
       {f.strengths.length > 0 && <div className="stack tight"><h3 style={{ fontSize: "1rem" }}>What works</h3><ul className="points">{f.strengths.map((s) => <li key={s}><Inline>{s}</Inline></li>)}</ul></div>}
       {f.improvements.length > 0 && <div className="stack tight"><h3 style={{ fontSize: "1rem" }}>What to improve</h3><div className="stack">{f.improvements.map((i) => <div key={i.title}><p style={{ fontWeight: 550 }}><Inline>{i.title}</Inline></p><Prose compact>{i.detail}</Prose></div>)}</div></div>}
       <div className="stack tight"><h3 style={{ fontSize: "1rem" }}>Do this next</h3><p><Inline>{f.next_step}</Inline></p></div>
       {f.source && <p className="soft small">Reviewed: {f.source}</p>}
-    </div>}
+    </div>;
+  const questions = asks && <section className="stack wide">
+    <div className="row" style={{ justifyContent: "space-between" }}><h2>{hands ? "Questions" : "Check your understanding"}</h2>{passed > 0 && <span className="soft small" role="status">{passed} of {task.questions.length} passed</span>}</div>
+    {task.questions.map((q, i) => <Question key={q} task={task} index={i} value={draft.answers![i]} optional={hands} save={() => save()} state={edited === i ? state : ""}
+      onChange={(value) => { setEdited(i); change({ answers: draft.answers!.map((a, j) => (j === i ? value : a)) }); }} />)}</section>;
 
-    {task.done_at && <div className="row"><p>This task is done.</p><button className="link" disabled={busy} onClick={() => mark(false)}>Reopen it</button><Link className="btn" href="/today">Back to today</Link></div>}
-    {!task.done_at && <form className="stack" onSubmit={(e) => { e.preventDefault(); submit(); }}>
-      <h2>{f ? "Submit again" : hands ? "Submit your work" : "Check your understanding"}</h2>
-      {hands && <><div className="field"><label htmlFor="link">GitHub link</label><p className="soft small" id="link-help">A repository or branch to review its files as they are now, or a pull request, commit or file.</p>
-          <input id="link" type="url" aria-describedby="link-help" value={draft.link} onChange={(e) => setDraft({ ...draft, link: e.target.value })} placeholder="https://github.com/…" /></div></>}
-      {(hands || !task.questions.length) && <div className="field"><label htmlFor="work">{hands ? "Code or notes" : "What did you take away from this?"}</label>
-          <textarea id="work" className={hands ? "code-input" : ""} value={draft.work} onChange={(e) => setDraft({ ...draft, work: e.target.value })} placeholder={hands ? "Paste code here if it isn't on GitHub, or explain a decision you made" : ""} /></div>}
-      {task.questions.map((q, i) => <div className="field" key={q}><label htmlFor={`q${i}`}><Inline>{q}</Inline></label>
-        <textarea id={`q${i}`} value={draft.answers![i]} onChange={(e) => setDraft({ ...draft, answers: draft.answers!.map((a, j) => (j === i ? e.target.value : a)) })} /></div>)}
+  return <section className="stack wide">
+    {review && (!hands && asks && Object.keys(task.checks).length > 0 ? <details><summary className="soft">Earlier feedback on all your answers</summary><div style={{ marginTop: "1rem" }}>{review}</div></details> : review)}
+
+    {task.done_at && <>
+      <YourWork task={task} draft={draft} />
       <Problem>{error}</Problem>
-      {busy ? <Waiting>Your tutor is reading your work</Waiting> : <div className="row"><button className="btn primary">Get feedback</button><button type="button" className="link" onClick={() => mark(true)}>Mark done without feedback</button></div>}
-    </form>}
+      <div className="row"><p>This task is done.</p><button className="link" disabled={busy} onClick={() => mark(false)}>Reopen it</button><Link className="btn" href="/today">Back to today</Link></div></>}
+    {!task.done_at && <>
+      {questions}
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+        {(hands || !asks) && <h2>{f ? "Submit again" : hands ? "Submit your work" : "Check your understanding"}</h2>}
+        {hands && <><div className="field"><label htmlFor="link">GitHub link</label><p className="soft small" id="link-help">A repository or branch to review its files as they are now, or a pull request, commit or file.</p>
+            <input id="link" type="url" aria-describedby="link-help" value={draft.link} onChange={(e) => { setEdited("work"); change({ link: e.target.value }); }} placeholder="https://github.com/…" /></div></>}
+        {(hands || !asks) && <div className="field"><label htmlFor="work">{hands ? "Code or notes" : "What did you take away from this?"}</label>
+            <textarea id="work" className={hands ? "code-input" : ""} value={draft.work} onChange={(e) => { setEdited("work"); change({ work: e.target.value }); }} placeholder={hands ? "Paste code here if it isn't on GitHub, or explain a decision you made" : ""} /></div>}
+        <Problem>{error}</Problem>
+        {busy ? <Waiting>One moment</Waiting> : <div className="row">{(hands || !asks) && <button className="btn primary">{hands && asks ? "Get feedback on your work" : "Get feedback"}</button>}
+          <button type="button" className="link" onClick={() => mark(true)}>{!hands && asks && passed ? "Mark the rest done without feedback" : "Mark done without feedback"}</button><Saved state={edited === "work" ? state : ""} /></div>}
+      </form></>}
+  </section>;
+}
+
+/** What they wrote, still there once the task is done. */
+function YourWork({ task, draft }: { task: Task; draft: Draft }) {
+  const answered = task.questions.map((q, i) => ({ q, answer: draft.answers?.[i]?.trim(), check: task.checks[i] })).filter((a) => a.answer);
+  if (!answered.length && !draft.work?.trim() && !draft.link?.trim()) return null;
+  return <section className="stack wide"><h2>{answered.length && !draft.work?.trim() && !draft.link?.trim() ? "Your answers" : "Your work"}</h2>
+    {draft.link?.trim() && <p style={{ overflowWrap: "anywhere" }}>{/^https?:/.test(draft.link) ? <a href={draft.link} target="_blank" rel="noreferrer">{draft.link}</a> : draft.link}</p>}
+    {draft.work?.trim() && <p className="written">{draft.work}</p>}
+    {answered.map(({ q, answer, check }) => <div className="stack question" key={q}><h3><Inline>{q}</Inline></h3><p className="written">{answer}</p>{check && <CheckResult check={check} stale={check.answer !== answer} />}</div>)}
   </section>;
 }
 

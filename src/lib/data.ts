@@ -4,11 +4,13 @@ import { addDays, nextStudyDates, rollForward, today } from "./schedule";
 
 export type Resource = { title: string; url: string; section: string; why: string; status: "ok" | "unverified" | "dead" };
 export type Feedback = { verdict: "pass" | "revise"; summary: string; strengths: string[]; improvements: { title: string; detail: string }[]; next_step: string; source?: string };
+/** Feedback on one answer. `answer` is the text it was about. */
+export type Check = { verdict: "pass" | "revise"; comment: string; improve: string; answer: string };
 export type Draft = { answers?: string[]; work?: string; link?: string };
 export type Task = {
   id: string; day_id: string; position: number; kind: "read" | "practice" | "build"; device: "any" | "laptop"; title: string; minutes: number; brief: string;
   lesson_topic: string | null; lesson: string | null; resources: Resource[]; look_for: string[]; criteria: string[]; questions: string[];
-  draft: Draft; feedback: Feedback | null; reviewed: boolean; scroll: number; done_at: string | null;
+  draft: Draft; feedback: Feedback | null; checks: Record<number, Check>; reviewed: boolean; scroll: number; done_at: string | null;
 };
 /** `date` is empty while the plan is off. */
 export type Day = { id: string; plan_id: string; position: number; date: string | null; title: string; objective: string; intro: string; completed_on: string | null };
