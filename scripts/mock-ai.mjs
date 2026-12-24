@@ -15,6 +15,12 @@ const day = (phone) => ({
     { kind: phone ? "practice" : "build", device: phone ? "any" : "laptop", title: "Design the notes API in `API.md`", minutes: 30, brief: "Create `API.md` and describe five endpoints: list, read, create, update and delete.\n\nFor each one, decide:\n\n- the method and path\n- what goes in and what comes out\n- what happens when it fails", criteria: ["Five endpoints, each with a method and a path", "Every endpoint names at least one failure and its status code"], questions: [] },
   ],
 });
+const word = (text, kind) => ({ text, kind });
+const pieces = (marked) => marked.split("|").map((b) => (b[0] === "[" ? word(b.slice(1, -1), "term") : b[0] === "{" ? word(b.slice(1, -1), "verb") : word(b, "connector")));
+const sentences = [
+  { question: "A request times out and the client sends it again. Which method makes that safe, and why?", start: "", sentence: "PUT replaces the whole resource, so repeating the request leaves the server in the same state.", blocks: pieces("[PUT]|{replaces}|the whole|[resource]|so|{repeating}|the|[request]|{leaves}|the|[server]|in the same|[state]"), decoys: [{ text: "POST", kind: "term", tempting: "It's the usual method for saving.", wrong: "But repeating it can create duplicates." }], explain: "How could you make creating a note safe to retry?" },
+  { question: "HTTP is stateless. How does a server know who sent each request?", start: "The", sentence: "The client sends the token with every request, and the server verifies it.", blocks: pieces("[client]|{sends}|the|[token]|with every|[request]|and the|[server]|{verifies}|it"), decoys: [{ text: "remembers", kind: "verb", tempting: "Logins feel remembered.", wrong: "But stateless means the server doesn't." }], explain: "What could someone do with a stolen token?" },
+];
 const review = (good) => ({
   verdict: good ? "pass" : "revise", summary: good ? "The design is clear and consistent, and every failure is accounted for." : "The happy path is clear, but nothing says what happens when a note doesn't exist.",
   strengths: ["Paths use plural nouns throughout."], improvements: [{ title: "Name the failure for a missing note", detail: "`GET /notes/:id` needs an answer for an id that isn't there. Which status code tells the client that the *address* is wrong, rather than the request?" }],
@@ -55,6 +61,9 @@ async function answer(messages, model) {
   }
   if (text.includes("single word: ready")) reply = "ready";
   else if (text.includes("Prepare the to-do list")) reply = JSON.stringify(day(text.includes("only has a phone")));
+  else if (text.includes("Write the puzzles, one for each")) reply = JSON.stringify({ puzzles: [...text.split("one for each of these questions.")[1].matchAll(/^Question (\d):/gm)].map(([, i]) => ({ index: Number(i), ...sentences[i % 2] })) });
+  else if (text.includes("Solve these puzzles.")) reply = JSON.stringify({ puzzles: [...text.matchAll(/^Puzzle (\d): (.+)$/gm)].map(([, i, q]) => ({ index: Number(i), sentences: [sentences.find((x) => x.question === q).blocks.map((b) => b.text)], problem: "" })) });
+  else if (text.includes("their order, and they say it is right too")) reply = JSON.stringify({ correct: false, why: "That says the request verifies the server, which isn't true." });
   else if (text.includes("Review this one answer")) { const good = /404|idempotent/.test(text.split("<<<SUBMISSION")[1]); reply = JSON.stringify({ verdict: good ? "pass" : "revise", comment: good ? "You explain why the status code matters to the client." : "You describe what happens, but not why it matters.", improve: good ? "" : "What would a client do differently with a 404 than with a 500?", skills: [] }); }
   else if (text.includes("Review this the way")) reply = JSON.stringify(review(/404|idempotent/.test(text.split("<<<SUBMISSION")[1])));
   else if (text.includes("Write the lesson")) reply = lesson;

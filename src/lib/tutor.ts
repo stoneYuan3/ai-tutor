@@ -9,13 +9,14 @@ import { checkLink } from "./links";
 import type { PlanFile } from "./plan-file";
 import { MAX_DAYS, type ChangeProposal, type Milestone, type PlanProposal } from "./proposal";
 import { passedQuestions } from "./progress";
+import { isPuzzle } from "./puzzle";
 import { today } from "./schedule";
 import { loadSkills } from "./skills";
 
 const list = (items: string[]) => (items.length ? items.map((i) => `- ${i}`).join("\n") : "- none yet");
 const text = (max: number) => z.string().trim().min(1).transform((s) => s.slice(0, max));
 
-async function teacher() {
+export async function teacher() {
   const { language } = await getSettings();
   return `You are a senior software engineer mentoring one developer towards senior level. You are warm, direct and specific. You care about judgement and trade-offs, not just syntax. You never flatter: praise only what is actually good, and name real problems plainly.
 Write to the learner as "you", in ${language || "English"}, using plain words and short sentences. Leave code and established technical terms as they are.`;
@@ -24,13 +25,13 @@ Write to the learner as "you", in ${language || "English"}, using plain words an
 export async function learner() {
   const { name } = await getSettings();
   const skills = await getSkills();
-  const recent = await query<{ title: string; kind: string; feedback: any; checks: Task["checks"]; reviewed: boolean }>(
-    `select title, kind, feedback, checks, reviewed from tasks where done_at is not null order by done_at desc limit 25`);
+  const recent = await query<{ title: string; kind: string; feedback: any; checks: Task["checks"]; stars: Task["stars"]; reviewed: boolean }>(
+    `select title, kind, feedback, checks, stars, reviewed from tasks where done_at is not null order by done_at desc limit 25`);
   return `${name ? `Their name is ${name}. Use it rarely.\n\n` : ""}SKILLS SEEN IN THEIR WORK (1 introduced, 2 practised, 3 comfortable, 4 solid)
 ${list(skills.slice(0, 60).map((s) => `${s.name}: ${s.level}. ${s.evidence.at(-1)?.note ?? ""}`))}
 
 RECENTLY COMPLETED TASKS, newest first
-${list(recent.map((t) => `${t.title} (${t.kind})${t.feedback ? `: ${t.feedback.summary}` : Object.keys(t.checks).length ? `: ${Object.values(t.checks).map((c) => (c.improve || c.comment).slice(0, 250)).join(" ")}` : t.reviewed ? "" : ": marked done without a review"}`))}`;
+${list(recent.map((t) => `${t.title} (${t.kind})${t.feedback ? `: ${t.feedback.summary}` : Object.keys(t.checks).length ? `: ${Object.values(t.checks).map((c) => (c.improve || c.comment).slice(0, 250)).join(" ")}` : t.reviewed ? "" : Object.keys(t.stars).length ? ": solved its word puzzles, but didn't explain anything yet" : ": marked done without a review"}`))}`;
 }
 
 /* ---------- Plans ---------- */
@@ -170,7 +171,7 @@ const dayDetail = z.object({
     })).max(4).default([]),
     look_for: z.array(text(300)).max(4).default([]).describe("For read tasks: two or three things to keep in mind while reading"),
     criteria: z.array(text(300)).max(6).default([]).describe("For build and practice tasks: checkable statements of done"),
-    questions: z.array(text(300)).max(3).default([]).describe("Open questions that test understanding, not recall. Needed for read tasks; at most one for build tasks"),
+    questions: z.array(text(300)).max(3).default([]).describe("Open questions that test understanding, not recall. Read tasks need one to three, each about one idea whose answer fits in a sentence; at most one for build tasks"),
   })).min(1).max(5),
 });
 
@@ -233,13 +234,13 @@ ${alongside.length ? `They are also studying these today, so don't repeat them:\
 
 /* ---------- One task ---------- */
 
-async function load(id: string) {
+export async function load(id: string) {
   const found = await getTask(id);
   if (!found) throw new UserError("That task no longer exists.", 404);
   return found;
 }
 
-const describeTask = (task: Task, day: Day, plan: Plan) => `PLAN: ${plan.title}. ${plan.summary}
+export const describeTask = (task: Task, day: Day, plan: Plan) => `PLAN: ${plan.title}. ${plan.summary}
 DAY ${day.position + 1}: ${day.title}. ${day.objective}
 TASK (${task.kind}, ${task.minutes} minutes): ${task.title}
 ${task.brief}
@@ -273,6 +274,7 @@ ${await readContext({ plan: plan.id })}
 ${describeTask(task, day, plan)}
 ${task.lesson ? `\nLESSON THEY ARE READING\n${task.lesson.slice(0, 12_000)}` : ""}
 ${task.draft.work ? `\nTHEIR WORK SO FAR\n${task.draft.work.slice(0, 12_000)}` : ""}
+${Object.values(task.puzzles).some(isPuzzle) ? `\nWORD PUZZLES ON THIS PAGE\nThey answer each question by putting word blocks in order.\n${task.questions.flatMap((_, i) => { const p = task.puzzles[i]; return isPuzzle(p) ? [`${p.question}\nAnswer: ${p.sentence} (${task.plays[i]?.solved ? "solved" : "NOT solved yet: give hints about the idea, never the sentence or its order"})\nOptional follow-up: ${p.explain}`] : []; }).join("\n")}` : ""}
 ${task.draft.answers?.some((a) => a.trim()) ? `\nTHEIR ANSWERS SO FAR\n${task.questions.map((q, i) => `${q}\n${task.draft.answers?.[i]?.trim() || "(blank)"}${task.checks[i] ? `\nYour feedback (${task.checks[i].verdict}): ${task.checks[i].comment} ${task.checks[i].improve}` : ""}`).join("\n\n")}` : ""}
 ${task.draft.link ? `\nTHE GITHUB LINK THEY ENTERED\n${task.draft.link}` : ""}
 ${task.feedback ? `\nYOUR LATEST REVIEW\n${JSON.stringify(task.feedback)}` : ""}
@@ -308,11 +310,12 @@ const answerReview = z.object({
   skills: seen.max(2).default([]),
 });
 
-/** Reviews the answer to one question. A reading task is done once every answer has passed. */
+/** Reviews the answer to one question. On a reading, an answer that passes earns all three stars. */
 export async function checkAnswer(id: string, index: number, given: string) {
   const { task, day, plan } = await load(id);
-  const question = task.questions[index], answer = given.trim();
-  if (!question) throw new UserError("That question no longer exists.", 404);
+  const puzzle = isPuzzle(task.puzzles[index]) ? task.puzzles[index] : undefined;
+  const question = puzzle?.explain ?? task.questions[index], answer = given.trim();
+  if (!task.questions[index]) throw new UserError("That question no longer exists.", 404);
   if (!answer) throw new UserError("Write an answer first, so there is something to review.");
   // Saved before the review, so the answer is kept even if the review fails.
   await query(`update tasks set draft = jsonb_set(draft, '{answers}', $2::jsonb) where id = $1`, [id, JSON.stringify(task.questions.map((_, i) => (i === index ? given : task.draft.answers?.[i] ?? "")))]);
@@ -325,6 +328,7 @@ ${await readContext({ plan: plan.id })}
 
 ${describeTask(task, day, plan)}
 ${task.lesson ? `\nTHE LESSON THEY READ\n${task.lesson.slice(0, 12_000)}` : ""}
+${puzzle ? `\nA PUZZLE THEY MAY HAVE SOLVED\nIt asked: ${puzzle.question}\nIts answer: ${puzzle.sentence}\nThey can see that sentence. An answer that only repeats or rewords it shows nothing new, so it doesn't pass. Tell them kindly what to add.` : ""}
 ${before ? `\nYOUR PREVIOUS FEEDBACK ON THIS QUESTION (check whether it was dealt with)\nTheir answer then: ${before.answer}\n${before.comment} ${before.improve}` : ""}
 ${others.length ? `\nTHEIR OTHER ANSWERS (for context only; don't review them)\n${others.join("\n\n")}` : ""}
 
@@ -339,12 +343,19 @@ TASK
 Review this one answer the way a good senior engineer would when a colleague explains something to them. Judge understanding, not spelling or grammar. Only this question counts; the other questions are reviewed separately.`);
 
   const { timezone } = await getSettings();
-  const finished = await tx(async (q) => {
-    const [{ checks }] = await q<Pick<Task, "checks">>(`update tasks set checks = jsonb_set(checks, array[$2::text], $3::jsonb), reviewed = true where id = $1 returning checks`, [id, String(index), JSON.stringify({ ...result, answer })]);
-    await recordSkills(q, skills, result.verdict === "pass", timezone);
-    return task.kind === "read" && passedQuestions({ ...task, checks }) === task.questions.length;
+  const passed = result.verdict === "pass";
+  await tx(async (q) => {
+    await q(`update tasks set checks = jsonb_set(checks, array[$2::text], $3::jsonb), reviewed = true where id = $1`, [id, String(index), JSON.stringify({ ...result, answer })]);
+    await recordSkills(q, skills, passed, timezone);
   });
-  if (finished) await completeTask(id);
+  if (passed && task.kind === "read") await award(id, index, 3);
+}
+
+/** Gives a question its stars. They never go down. A reading is done once every question has at least two. */
+export async function award(id: string, index: number, stars: 2 | 3) {
+  await query(`update tasks set stars = jsonb_set(stars, array[$2::text], to_jsonb(greatest(coalesce((stars->>$2::text)::int, 0), $3::int))) where id = $1`, [id, String(index), stars]);
+  const { task } = await load(id);
+  if (task.kind === "read" && !task.done_at && passedQuestions(task) === task.questions.length) await completeTask(id);
 }
 
 /** Adds what a review saw to their skills. A skill rises one step a day at most, and only for work that passed. Otherwise resubmitting would be enough. */

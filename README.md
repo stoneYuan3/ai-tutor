@@ -68,7 +68,7 @@ Notifications also work on your laptop without hosting, as long as the app is ru
 
 ## Skills
 
-How the chat teaches is written in plain language in `skills/tutoring/SKILL.md`. Edit it to change how it works, or add your own as `skills/<name>/SKILL.md`. Every skill is sent with each message, so keep them short.
+How the chat teaches is written in plain language in `skills/tutoring/SKILL.md`. Edit it to change how it works, or add your own as `skills/<name>/SKILL.md`. Every skill is sent with each message, so keep them short. One marked `chat: false`, such as `puzzles`, is only used where the app needs it.
 
 ## How it works
 
@@ -78,7 +78,7 @@ How the chat teaches is written in plain language in `skills/tutoring/SKILL.md`.
 - **Links** suggested by the model are opened by the app first. Missing pages are marked, and if nothing readable is left, the tutor writes a short lesson instead.
 - **GitHub** can be read from any chat and from the panel beside a task: ask for a review of a repository, file, commit or pull request, and the tutor opens what it needs. It only reads, and only when you ask. Add a token in Settings for private repositories. Lock files are skipped, and files that usually hold secrets, such as `.env`, are never opened.
 - **Web search** uses your model's own search whenever it has one: ChatGPT plans, OpenAI, Anthropic, Google and OpenRouter search inside the model, and DeepSeek models use DeepSeek's search service with the same key. For models without one (Ollama and "Other"), you can choose DeepSeek or Tavily as a backup in Settings. The two are never used together. It also helps choose each day's reading, and can be turned off.
-- **Questions** after a reading get feedback one at a time. A reading counts as partly done once one answer passes, and as done once all do. What you type is saved as you go, and stays on the task after it's done.
+- **Questions** after a reading are word puzzles: put the blocks in order to answer. A solved puzzle earns two of three stars, and explaining it in your own words earns the third. Explaining first earns all three. A reading is done once every question has two stars. Puzzles are written while you read, by the rules in `skills/puzzles/SKILL.md`. Each one has to pass a set of checks and be solved by the model from its blocks alone, or the question stays a typed one. What you type is saved as you go.
 - **Reviews** compare your work with the task's "done when" list. Submit a GitHub link, pasted code or written answers. A repository or branch link is reviewed as it is now; a commit or pull request link, by what it changed.
 - **Skills** only rise for work that passed a review, one step a day at most.
 

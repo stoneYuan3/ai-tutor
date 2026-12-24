@@ -239,5 +239,13 @@ const webSearch = `alter table settings add column web_search boolean not null d
 // Feedback on each question of a task, by its position.
 const answerChecks = `alter table tasks add column checks jsonb not null default '{}';`;
 
-export const MIGRATIONS = [baseline, accountsAndPlans, aboutAsContext, names, outcomes, planVersions, webSearch, answerChecks];
+// Readings: a puzzle for each question, how it went, and stars. Two for a solved puzzle, three for an explanation that passed.
+// Answers that passed before there were stars were explanations, so they get all three.
+const puzzlesAndStars = `
+alter table tasks add column puzzles jsonb not null default '{}', add column puzzles_claimed timestamptz, add column plays jsonb not null default '{}', add column stars jsonb not null default '{}';
+update tasks set stars = coalesce((select jsonb_object_agg((n - 1)::text, 3) from generate_series(1, jsonb_array_length(questions)) n
+  where feedback->>'verdict' = 'pass' or checks->((n - 1)::text)->>'verdict' = 'pass'), '{}') where kind = 'read';
+`;
+
+export const MIGRATIONS = [baseline, accountsAndPlans, aboutAsContext, names, outcomes, planVersions, webSearch, answerChecks, puzzlesAndStars];
 export { LOCAL_USER };

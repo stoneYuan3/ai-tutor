@@ -16,6 +16,10 @@ export const Avatar = ({ label }: { label: string }) => <span className="avatar"
 export const Tick = ({ done, part, now }: { done: boolean; part?: boolean; now?: boolean }) => (
   <span className={`tick${done ? " done" : part ? " part" : now ? " now" : ""}`}>{done && <Icon name="check" size={14} />}<span className="sr">{done ? "Done" : part ? "Partly done" : "To do"}</span></span>
 );
+const Star = ({ on }: { on: boolean }) => <svg className={on ? "on" : ""} viewBox="0 0 24 24" aria-hidden><path d="M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 17l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8z" /></svg>;
+/** Stars earned. The short form is one star and a count, for lists. */
+export const Stars = ({ got, of, short }: { got: number; of: number; short?: boolean }) => <span className="stars" role="img" aria-label={`${got} of ${of} stars`}>
+  {short ? <><Star on={got > 0} /><span aria-hidden>{got} of {of}</span></> : Array.from({ length: of }, (_, i) => <Star key={i} on={i < got} />)}</span>;
 export const Waiting = ({ children }: { children: React.ReactNode }) => <div className="wait" role="status"><span className="pulse" /><span>{children}</span></div>;
 export const Problem = ({ children }: { children?: string }) => (children ? <p className="error" role="alert">{children}</p> : null);
 const verbs = { search: "Searched the web for", page: "Opened", github: "Checked" }, doing = { search: "Searching the web", page: "Reading pages", github: "Reading GitHub" };

@@ -2,13 +2,16 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import type { Check, Draft, Task } from "@/lib/data";
-import { passedQuestions } from "@/lib/progress";
-import { Icon, Inline, kindLabel, Looked, Looking, Problem, Sources, Waiting } from "./bits";
+import type { Check, Draft, Task as FullTask } from "@/lib/data";
+import type { OpenPuzzle } from "@/lib/puzzle";
+import { passedQuestions, starCount } from "@/lib/progress";
+import { Icon, Inline, kindLabel, Looked, Looking, Problem, Sources, Stars, Waiting } from "./bits";
 import { send, stream, useAction } from "./client";
 import { parseReply } from "@/lib/proposal";
 import { Prose } from "./prose";
+import { PuzzleBoard } from "./puzzle-board";
 
+type Task = Omit<FullTask, "puzzles" | "plays"> & { puzzles: Record<number, OpenPuzzle>; making: boolean };
 type Message = { role: string; content: string };
 
 export function TaskView({ task, day, messages }: { task: Task; day: string; messages: Message[] }) {
@@ -72,7 +75,7 @@ export function TaskView({ task, day, messages }: { task: Task; day: string; mes
       {pick && <button className="quote-btn" style={{ left: pick.x, top: pick.y }} onPointerDown={(e) => e.preventDefault()} onClick={() => {
         setDraft(`> ${pick.text.replace(/\n+/g, "\n> ")}\n\n`); openTutor(); setPick(undefined); getSelection()?.removeAllRanges();
       }}>Ask about this</button>}
-      <button className="btn ask-open" ref={opener} onClick={openTutor}>Ask your tutor</button>
+      <button className="btn ask-open" ref={opener} onClick={openTutor} aria-label="Ask your tutor">Ask<span className="wide-only"> your tutor</span></button>
       <Ask id={task.id} initial={messages} open={asking} close={closeTutor} draft={draft} setDraft={setDraft} />
     </div>
   );
@@ -147,20 +150,58 @@ function CheckResult({ check, stale }: { check: Check; stale?: boolean }) {
   </div>;
 }
 
-/** One question with its own feedback. */
-function Question({ task, index, value, onChange, save, state, optional }: { task: Task; index: number; value: string; onChange: (value: string) => void; save: () => Promise<boolean>; state: string; optional: boolean }) {
+type Answering = { task: Task; index: number; value: string; onChange: (value: string) => void; save: () => Promise<boolean>; state: string };
+
+/** An answer in their own words, with its own feedback. */
+function Explain({ task, index, value, onChange, save, state, label, main }: Answering & { label: string; main: boolean }) {
   const { busy, error, run } = useAction();
-  const check = task.checks[index], stale = !!check && check.answer !== value.trim(), q = task.questions[index];
-  return <div className="stack question">
-    <div className="field"><label htmlFor={`q${index}`}><Inline>{q}</Inline></label>
+  const check = task.checks[index], stale = !!check && check.answer !== value.trim();
+  return <div className="stack">
+    <div className="field"><label htmlFor={`q${index}`}><Inline>{label}</Inline></label>
       <textarea id={`q${index}`} value={value} onChange={(e) => onChange(e.target.value)} /></div>
     {check && !busy && <CheckResult check={check} stale={stale} />}
     <Problem>{error}</Problem>
     {busy ? <Waiting>Your tutor is reading this answer</Waiting> : <div className="row">
-      <button type="button" className={check && !stale ? "link" : `btn${optional ? "" : " primary"}`} disabled={!value.trim()} aria-label={`${check ? "Check again" : "Get feedback"}: ${q}`}
+      <button type="button" className={check && !stale ? "link" : `btn${main ? " primary" : ""}`} disabled={!value.trim()} aria-label={`${check ? "Check again" : "Get feedback"}: ${label}`}
         onClick={() => run(async () => { await save(); await send("POST", `/api/tasks/${task.id}/check`, { question: index, answer: value }); })}>{check ? "Check again" : "Get feedback"}</button>
       <Saved state={state} /></div>}
   </div>;
+}
+
+/** One question of a reading: a puzzle worth two stars, and an explanation worth the third. */
+function ReadingQuestion(p: Answering) {
+  const { task, index, value } = p;
+  const puzzle = task.puzzles[index], stars = task.stars[index] ?? 0;
+  const [open, setOpen] = useState(!!value.trim());
+  const waiting = task.making && !puzzle && stars < 2;
+  return <div className="stack question">
+    <div className="question-head"><h3><Inline>{puzzle?.question ?? task.questions[index]}</Inline></h3><Stars got={stars} of={3} /></div>
+    {puzzle ? <>
+      <PuzzleBoard id={task.id} index={index} puzzle={puzzle} />
+      {open || puzzle.solved ? <div className="stack explain"><p className="soft small">{stars === 3 ? "In your own words" : puzzle.solved ? "For the third star, explain it in your own words. This is optional." : "Explain it in your own words for all three stars. You can skip the puzzle."}</p><Explain {...p} label={puzzle.explain} main={false} /></div>
+        : <div><button type="button" className="link" onClick={() => setOpen(true)}>Explain it in your own words instead, for all three stars</button></div>}
+    </> : <>
+      {waiting && <Waiting>Making a puzzle for this question</Waiting>}
+      {stars < 3 && !waiting && <p className="soft small">Answer in your own words for all three stars.</p>}
+      {(!waiting || open) && <Explain {...p} label={waiting ? "Or answer in your own words" : "Your answer"} main={!waiting} />}
+      {waiting && !open && <div><button type="button" className="link" onClick={() => setOpen(true)}>Answer in your own words instead</button></div>}
+    </>}
+  </div>;
+}
+
+/** Has the puzzles made while they read. Each round makes one attempt, so none takes too long. */
+function useMaking(task: Task) {
+  const { error, run } = useAction();
+  const alive = useRef(true), started = useRef(false);
+  const make = () => run(async () => {
+    for (let left = 1; left && alive.current;) {
+      const round = await send<{ left: number; busy?: boolean; made: number }>("POST", `/api/tasks/${task.id}/puzzles`);
+      left = round.left;
+      if (round.busy) await new Promise((done) => setTimeout(done, 4000));
+    }
+  });
+  useEffect(() => { alive.current = true; if (task.making && !started.current) { started.current = true; make(); } return () => { alive.current = false; }; }, []);
+  return { error, make };
 }
 
 function Submit({ task }: { task: Task }) {
@@ -168,14 +209,15 @@ function Submit({ task }: { task: Task }) {
   const [edited, setEdited] = useState<number | "work">();
   const { busy, error, run } = useAction();
   const result = useRef<HTMLDivElement>(null);
-  const hands = task.kind !== "read", asks = task.questions.length > 0;
+  const making = useMaking(task);
+  const hands = task.kind !== "read", asks = task.questions.length > 0, reading = !hands && asks;
 
   const submit = async () => { if (await run(() => send("POST", `/api/tasks/${task.id}/submit`, draft))) setTimeout(() => result.current?.scrollIntoView({ block: "start" }), 300); };
   const mark = (done: boolean) => run(async () => {
     if (!(await save())) throw new Error("Your latest text couldn't be saved, so nothing was changed. Check your connection and try again.");
     await send("PATCH", `/api/tasks/${task.id}`, { done });
   });
-  const f = task.feedback, passed = passedQuestions(task);
+  const f = task.feedback, passed = passedQuestions(task), stars = starCount(task);
   const review = f && <div ref={result} className={`review ${f.verdict}`} style={{ scrollMarginTop: "calc(1.5rem + env(safe-area-inset-top))" }}>
       <div className="stack tight"><h2>{f.verdict === "pass" ? "This passes" : "Not there yet"}</h2><p><Inline>{f.summary}</Inline></p></div>
       {f.strengths.length > 0 && <div className="stack tight"><h3 style={{ fontSize: "1rem" }}>What works</h3><ul className="points">{f.strengths.map((s) => <li key={s}><Inline>{s}</Inline></li>)}</ul></div>}
@@ -184,19 +226,24 @@ function Submit({ task }: { task: Task }) {
       {f.source && <p className="soft small">Reviewed: {f.source}</p>}
     </div>;
   const questions = asks && <section className="stack wide">
-    <div className="row" style={{ justifyContent: "space-between" }}><h2>{hands ? "Questions" : "Check your understanding"}</h2>{passed > 0 && <span className="soft small" role="status">{passed} of {task.questions.length} passed</span>}</div>
-    {task.questions.map((q, i) => <Question key={q} task={task} index={i} value={draft.answers![i]} optional={hands} save={() => save()} state={edited === i ? state : ""}
-      onChange={(value) => { setEdited(i); change({ answers: draft.answers!.map((a, j) => (j === i ? value : a)) }); }} />)}</section>;
+    <div className="row" style={{ justifyContent: "space-between" }}><h2>{hands ? "Questions" : "Check your understanding"}</h2>{passed > 0 && <span className="soft small" role="status">{passed} of {task.questions.length} {reading ? "done" : "passed"}</span>}</div>
+    {making.error && <div className="stack tight"><Problem>{`Your puzzles couldn't be made. ${making.error}`}</Problem><div><button type="button" className="btn" onClick={making.make}>Try again</button></div></div>}
+    {task.questions.map((q, i) => { const props = { task, index: i, value: draft.answers![i], save: () => save(), state: edited === i ? state : "",
+      onChange: (value: string) => { setEdited(i); change({ answers: draft.answers!.map((a, j) => (j === i ? value : a)) }); } };
+      return reading ? <ReadingQuestion key={q} {...props} /> : <div className="question" key={q}><Explain {...props} label={q} main={false} /></div>; })}</section>;
 
   return <section className="stack wide">
-    {review && (!hands && asks && Object.keys(task.checks).length > 0 ? <details><summary className="soft">Earlier feedback on all your answers</summary><div style={{ marginTop: "1rem" }}>{review}</div></details> : review)}
+    {review && (reading ? <details><summary className="soft">Earlier feedback on all your answers</summary><div style={{ marginTop: "1rem" }}>{review}</div></details> : review)}
 
-    {task.done_at && <>
+    {reading && questions}
+    {task.done_at && reading && <div className="stack"><Problem>{error}</Problem><p>This reading is done{stars ? `, with ${stars.got} of ${stars.of} stars` : ""}.{stars && stars.got < stars.of ? " You can come back for the rest any time." : ""}</p>
+      <div className="row"><Link className="btn primary" href="/today">Back to today</Link><button className="link" disabled={busy} onClick={() => mark(false)}>Reopen it</button></div></div>}
+    {task.done_at && !reading && <>
       <YourWork task={task} draft={draft} />
       <Problem>{error}</Problem>
       <div className="row"><p>This task is done.</p><button className="link" disabled={busy} onClick={() => mark(false)}>Reopen it</button><Link className="btn" href="/today">Back to today</Link></div></>}
     {!task.done_at && <>
-      {questions}
+      {!reading && questions}
       <form className="stack" onSubmit={(e) => { e.preventDefault(); submit(); }}>
         {(hands || !asks) && <h2>{f ? "Submit again" : hands ? "Submit your work" : "Check your understanding"}</h2>}
         {hands && <><div className="field"><label htmlFor="link">GitHub link</label><p className="soft small" id="link-help">A repository or branch to review its files as they are now, or a pull request, commit or file.</p>
@@ -205,7 +252,7 @@ function Submit({ task }: { task: Task }) {
             <textarea id="work" className={hands ? "code-input" : ""} value={draft.work} onChange={(e) => { setEdited("work"); change({ work: e.target.value }); }} placeholder={hands ? "Paste code here if it isn't on GitHub, or explain a decision you made" : ""} /></div>}
         <Problem>{error}</Problem>
         {busy ? <Waiting>One moment</Waiting> : <div className="row">{(hands || !asks) && <button className="btn primary">{hands && asks ? "Get feedback on your work" : "Get feedback"}</button>}
-          <button type="button" className="link" onClick={() => mark(true)}>{!hands && asks && passed ? "Mark the rest done without feedback" : "Mark done without feedback"}</button><Saved state={edited === "work" ? state : ""} /></div>}
+          <button type="button" className="link" onClick={() => mark(true)}>{reading ? "Mark done without finishing" : "Mark done without feedback"}</button><Saved state={edited === "work" ? state : ""} /></div>}
       </form></>}
   </section>;
 }

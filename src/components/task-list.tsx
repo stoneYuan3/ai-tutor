@@ -1,10 +1,10 @@
 import Link from "next/link";
 import type { TodayItem } from "@/lib/data";
-import { partLabel, shareDone } from "@/lib/progress";
+import { partLabel, shareDone, starCount } from "@/lib/progress";
 import { formatMinutes } from "@/lib/schedule";
-import { Inline, kindLabel, Tick } from "./bits";
+import { Inline, kindLabel, Stars, Tick } from "./bits";
 
-type Row = Pick<TodayItem["tasks"][number], "id" | "title" | "minutes" | "kind" | "device" | "done_at" | "feedback" | "questions" | "checks">;
+type Row = Pick<TodayItem["tasks"][number], "id" | "title" | "minutes" | "kind" | "device" | "done_at" | "feedback" | "questions" | "checks" | "stars">;
 
 export function TaskList({ tasks }: { tasks: Row[] }) {
   const following = tasks.find((t) => !t.done_at);
@@ -12,7 +12,7 @@ export function TaskList({ tasks }: { tasks: Row[] }) {
     <li key={t.id}><Link className={`task${t.done_at ? " done" : ""}`} href={`/task/${t.id}`}>
       <Tick done={!!t.done_at} part={shareDone(t) > 0} now={t === following} />
       <span><span className="task-title"><Inline>{t.title}</Inline></span><br />
-        <span className="soft small">{kindLabel[t.kind]}{t.device === "laptop" ? ", needs your laptop" : ""}{partLabel(t) ? `, ${partLabel(t)}` : !t.done_at && (t.feedback || Object.keys(t.checks).length) ? ", changes suggested" : ""}</span></span>
+        <span className="soft small">{kindLabel[t.kind]}{t.device === "laptop" ? ", needs your laptop" : ""}{partLabel(t) ? `, ${partLabel(t)}` : !t.done_at && (t.feedback || Object.keys(t.checks).length) ? ", changes suggested" : ""}{starCount(t) && <> <Stars {...starCount(t)!} short /></>}</span></span>
       <span className="soft small">{t.minutes} min</span>
     </Link></li>))}</ul>;
 }

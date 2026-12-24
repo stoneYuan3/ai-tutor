@@ -1,3 +1,4 @@
+import type { Failed, Play, Puzzle } from "./puzzle";
 import { accountsOn, currentUser } from "./context";
 import { query, system, tx, type Query } from "./db";
 import { addDays, nextStudyDates, rollForward, today } from "./schedule";
@@ -10,7 +11,9 @@ export type Draft = { answers?: string[]; work?: string; link?: string };
 export type Task = {
   id: string; day_id: string; position: number; kind: "read" | "practice" | "build"; device: "any" | "laptop"; title: string; minutes: number; brief: string;
   lesson_topic: string | null; lesson: string | null; resources: Resource[]; look_for: string[]; criteria: string[]; questions: string[];
-  draft: Draft; feedback: Feedback | null; checks: Record<number, Check>; reviewed: boolean; scroll: number; done_at: string | null;
+  draft: Draft; feedback: Feedback | null; checks: Record<number, Check>;
+  /** By question, for readings: its puzzle, how that went, and its stars. */
+  puzzles: Record<number, Puzzle | Failed>; plays: Record<number, Play>; stars: Record<number, number>; reviewed: boolean; scroll: number; done_at: string | null;
 };
 /** `date` is empty while the plan is off. */
 export type Day = { id: string; plan_id: string; position: number; date: string | null; title: string; objective: string; intro: string; completed_on: string | null };
@@ -36,7 +39,7 @@ export const getSkills = () => query<Skill>(`select * from skills order by level
 export const getTasks = (dayId: string) => query<Task>(`select * from tasks where day_id = $1 order by position`, [dayId]);
 /** A day is started once something in it has been worked on or asked about. Those are never rewritten. */
 export const startedDays = async (q: Query = query) => new Set((await q<{ day_id: string }>(
-  `select distinct day_id from tasks where done_at is not null or feedback is not null or draft <> '{}'::jsonb or exists (select 1 from messages m where m.task_id = tasks.id)`)).map((r) => r.day_id));
+  `select distinct day_id from tasks where done_at is not null or feedback is not null or draft <> '{}'::jsonb or plays <> '{}'::jsonb or exists (select 1 from messages m where m.task_id = tasks.id)`)).map((r) => r.day_id));
 /** The tasks they asked their tutor about, newest question first. */
 export const recentQuestions = () => query<{ id: string; title: string }>(`select t.id, t.title from tasks t join (select task_id, max(id) as last from messages group by task_id) m on m.task_id = t.id order by m.last desc limit 6`);
 export const getDays = (planId: string) => query<Day>(`select * from days where plan_id = $1 order by position`, [planId]);

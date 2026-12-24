@@ -39,7 +39,7 @@ test("a reading is partly done after one answer passes, and done after all of th
   let t = await get(); assert.equal(shareDone(t), 0); assert.equal(partLabel(t), ""); assert.equal(t.done_at, null);
   verdict = "pass"; await checkAnswer(id, 0, " to find the address ");
   assert.match(prompt, /PREVIOUS FEEDBACK[\s\S]+because/);
-  t = await get(); assert.equal(shareDone(t), 0.5); assert.equal(partLabel(t), "1 of 2 questions passed"); assert.equal(t.done_at, null);
+  t = await get(); assert.equal(shareDone(t), 0.5); assert.equal(partLabel(t), "1 of 2 questions done"); assert.equal(t.done_at, null);
   assert.equal(t.checks[0].answer, "to find the address");
   await checkAnswer(id, 1, "no memory");
   t = await get(); assert.ok(t.done_at); assert.equal(shareDone(t), 1);
