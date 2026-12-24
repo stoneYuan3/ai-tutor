@@ -4,7 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { Check, Draft, Task as FullTask } from "@/lib/data";
 import type { OpenPuzzle } from "@/lib/puzzle";
-import { passedQuestions, starCount } from "@/lib/progress";
+import { passedQuestions, starCount, workPassed } from "@/lib/progress";
 import { Icon, Inline, kindLabel, Looked, Looking, Problem, Sources, Stars, Waiting } from "./bits";
 import { send, stream, useAction } from "./client";
 import { parseReply } from "@/lib/proposal";
@@ -217,9 +217,10 @@ function Submit({ task }: { task: Task }) {
     if (!(await save())) throw new Error("Your latest text couldn't be saved, so nothing was changed. Check your connection and try again.");
     await send("PATCH", `/api/tasks/${task.id}`, { done });
   });
+  const mine = task.kind === "build" ? "code" : "work", ready = !!draft.link?.trim() || !!draft.work?.trim();
   const f = task.feedback, passed = passedQuestions(task), stars = starCount(task);
   const review = f && <div ref={result} className={`review ${f.verdict}`} style={{ scrollMarginTop: "calc(1.5rem + env(safe-area-inset-top))" }}>
-      <div className="stack tight"><h2>{f.verdict === "pass" ? "This passes" : "Not there yet"}</h2><p><Inline>{f.summary}</Inline></p></div>
+      <div className="stack tight"><h2>{f.verdict !== "pass" ? "Not there yet" : hands && asks ? `Your ${mine} passes` : "This passes"}</h2><p><Inline>{f.summary}</Inline></p></div>
       {f.strengths.length > 0 && <div className="stack tight"><h3 style={{ fontSize: "1rem" }}>What works</h3><ul className="points">{f.strengths.map((s) => <li key={s}><Inline>{s}</Inline></li>)}</ul></div>}
       {f.improvements.length > 0 && <div className="stack tight"><h3 style={{ fontSize: "1rem" }}>What to improve</h3><div className="stack">{f.improvements.map((i) => <div key={i.title}><p style={{ fontWeight: 550 }}><Inline>{i.title}</Inline></p><Prose compact>{i.detail}</Prose></div>)}</div></div>}
       <div className="stack tight"><h3 style={{ fontSize: "1rem" }}>Do this next</h3><p><Inline>{f.next_step}</Inline></p></div>
@@ -244,6 +245,7 @@ function Submit({ task }: { task: Task }) {
       <div className="row"><p>This task is done.</p><button className="link" disabled={busy} onClick={() => mark(false)}>Reopen it</button><Link className="btn" href="/today">Back to today</Link></div></>}
     {!task.done_at && <>
       {!reading && questions}
+      {hands && asks && workPassed(task) && <p>Your {mine} passed. {passed < task.questions.length ? "Pass the questions above to finish this task." : ""}</p>}
       <form className="stack" onSubmit={(e) => { e.preventDefault(); submit(); }}>
         {(hands || !asks) && <h2>{f ? "Submit again" : hands ? "Submit your work" : "Check your understanding"}</h2>}
         {hands && <><div className="field"><label htmlFor="link">GitHub link</label><p className="soft small" id="link-help">A repository or branch to review its files as they are now, or a pull request, commit or file.</p>
@@ -251,7 +253,7 @@ function Submit({ task }: { task: Task }) {
         {(hands || !asks) && <div className="field"><label htmlFor="work">{hands ? "Code or notes" : "What did you take away from this?"}</label>
             <textarea id="work" className={hands ? "code-input" : ""} value={draft.work} onChange={(e) => { setEdited("work"); change({ work: e.target.value }); }} placeholder={hands ? "Paste code here if it isn't on GitHub, or explain a decision you made" : ""} /></div>}
         <Problem>{error}</Problem>
-        {busy ? <Waiting>One moment</Waiting> : <div className="row">{(hands || !asks) && <button className="btn primary">{hands && asks ? "Get feedback on your work" : "Get feedback"}</button>}
+        {busy ? <Waiting>One moment</Waiting> : <div className="row">{(hands || !asks) && <button className="btn primary" disabled={!ready}>{hands ? `Get feedback on your ${mine}` : "Get feedback"}</button>}
           <button type="button" className="link" onClick={() => mark(true)}>{reading ? "Mark done without finishing" : "Mark done without feedback"}</button><Saved state={edited === "work" ? state : ""} /></div>}
       </form></>}
   </section>;

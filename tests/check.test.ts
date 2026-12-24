@@ -7,7 +7,7 @@ import { after, before, test } from "node:test";
 process.env.DATA_DIR = mkdtempSync(path.join(tmpdir(), "tutor-"));
 const { query, system } = await import("../src/lib/db");
 const { runAs } = await import("../src/lib/context");
-const { checkAnswer } = await import("../src/lib/tutor");
+const { checkAnswer, submitTask } = await import("../src/lib/tutor");
 const { getTask } = await import("../src/lib/data");
 const { partLabel, shareDone } = await import("../src/lib/progress");
 
@@ -20,7 +20,7 @@ before(async () => {
   globalThis.fetch = (async (_: any, init: any) => {
     prompt = init.body;
     if (fail) return new Response("{}", { status: 401 });
-    const content = JSON.stringify({ verdict, comment: `${verdict} comment`, improve: "", skills: [{ name: "HTTP", level: 3, evidence: "said so" }] });
+    const content = JSON.stringify({ verdict, comment: `${verdict} comment`, improve: "", summary: "s", next_step: "n", skills: [{ name: "HTTP", level: 3, evidence: "said so" }] });
     return new Response(JSON.stringify({ id: "1", object: "chat.completion", created: 1, model: "m", choices: [{ index: 0, message: { role: "assistant", content }, finish_reason: "stop" }] }), { headers: { "Content-Type": "application/json" } });
   }) as typeof fetch;
 });
@@ -66,4 +66,17 @@ test("two answers can be checked at the same time", () => as(async () => {
   await query(`update tasks set draft = '{"answers":["a","b"]}' where id = $1`, [id]);
   await Promise.all([checkAnswer(id, 0, "a"), checkAnswer(id, 1, "b")]);
   const t = await get(); assert.equal(Object.keys(t.checks).length, 2); assert.ok(t.done_at);
+}));
+
+test("feedback on code never sees the answers, and a task needs both to be done", () => as(async () => {
+  const { id, get } = await make("build");
+  await assert.rejects(submitTask(id, { answers: ["only an answer", ""], work: "", link: "" }), /Add a GitHub link or paste/);
+  verdict = "pass"; await submitTask(id, { answers: ["my private answer", ""], work: "const app = 1", link: "" });
+  assert.match(prompt, /const app = 1/); assert.doesNotMatch(prompt, /my private answer|Why DNS|left blank/); assert.match(prompt, /reviewed separately/);
+  let t = await get(); assert.equal(t.done_at, null); assert.deepEqual(t.draft.answers, ["my private answer", ""], "still saved"); assert.equal(partLabel(t), "work passed, 0 of 2 questions done");
+  await checkAnswer(id, 0, "a"); assert.equal((await get()).done_at, null);
+  await checkAnswer(id, 1, "b"); assert.ok((await get()).done_at);
+  const other = await make("build"); await checkAnswer(other.id, 0, "a"); await checkAnswer(other.id, 1, "b"); assert.equal((await other.get()).done_at, null);
+  verdict = "revise"; await submitTask(other.id, { work: "x" }); assert.equal((await other.get()).done_at, null);
+  verdict = "pass"; await submitTask(other.id, { work: "y" }); assert.ok((await other.get()).done_at);
 }));

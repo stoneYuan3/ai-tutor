@@ -16,7 +16,7 @@ export default async function PlanPage({ params }: Props) {
   const plan = await getPlan((await params).id);
   if (!plan) notFound();
   const days = await getDays(plan.id);
-  const tasks = await query<{ id: string; day_id: string; title: string; done: boolean } & Pick<Task, "kind" | "questions" | "checks" | "stars" | "done_at">>(`select t.id, t.day_id, t.title, t.kind, t.questions, t.checks, t.stars, t.done_at, t.done_at is not null as done from tasks t join days d on d.id = t.day_id where d.plan_id = $1 order by t.position`, [plan.id]);
+  const tasks = await query<{ id: string; day_id: string; title: string; done: boolean } & Pick<Task, "kind" | "questions" | "checks" | "stars" | "feedback" | "done_at">>(`select t.id, t.day_id, t.title, t.kind, t.questions, t.checks, t.stars, t.feedback, t.done_at, t.done_at is not null as done from tasks t join days d on d.id = t.day_id where d.plan_id = $1 order by t.position`, [plan.id]);
   const next = days.find((d) => !d.completed_on)?.id;
   return <div className="page stack wide">
     <header className="stack"><h1>{plan.title}</h1><p>{plan.summary}</p>{plan.why && <p className="soft">{plan.why}</p>}
