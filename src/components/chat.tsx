@@ -1,11 +1,11 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { ChatMessage, Outcome } from "@/lib/chat";
+import type { ChatMessage, Outcome, Recent } from "@/lib/chat";
 import { FOCUS } from "@/lib/labels";
 import { describeDays, parseReply, type Proposal } from "@/lib/proposal";
 import { formatMinutes } from "@/lib/schedule";
-import { Icon, Inline, Looked, Looking, Problem, Sources, Waiting } from "./bits";
+import { Icon, Looked, Looking, Problem, RecentLink, Sources, Waiting } from "./bits";
 import { send, stream, useAction } from "./client";
 import { ModelPicker, type ActiveModel } from "./model-picker";
 import { PlanSwitch, zone } from "./plans";
@@ -15,11 +15,11 @@ import { ACCEPT, LONG_PASTE, readFile } from "./read-file";
 type PlanInfo = { id: string; title: string; active: boolean; undo?: string; undone?: string[] };
 type Attachment = { id: string; name: string; cut?: boolean };
 type Props = {
-  id?: string; messages: ChatMessage[]; model?: ActiveModel; plans: PlanInfo[]; recent: { id: string; title: string }[]; questions: { id: string; title: string }[];
+  id?: string; messages: ChatMessage[]; model?: ActiveModel; plans: PlanInfo[]; recent: Recent[];
   draft?: string; document?: Attachment; children?: React.ReactNode;
 };
 
-export function Chat({ id, messages, model, plans, recent, questions, draft: initial, document: given, children }: Props) {
+export function Chat({ id, messages, model, plans, recent, draft: initial, document: given, children }: Props) {
   const [draft, setDraft] = useState(initial ?? (given ? "Turn this into a plan here. Keep its structure, and show me the overview first." : ""));
   const [files, setFiles] = useState<Attachment[]>(given ? [given] : []);
   const attach = useAction();
@@ -99,11 +99,10 @@ export function Chat({ id, messages, model, plans, recent, questions, draft: ini
     ...(plans.length ? [["Plan something new", "I'd like a new plan for "], ["Quiz me", "Quiz me on what I've learned so far, one question at a time."]]
       : [["Plan something to learn", "I have an hour a day for two weeks and I'd like to learn "], ["Pick a topic for me", "Pick something for me to learn. I have an hour a day for two weeks."]])].map(([label, text]) => <button key={label} className="btn" onClick={() => suggest(text)}>{label}</button>)}</div>;
   const connect = !model && <p className="soft">First, <Link href="/settings">connect an AI model</Link>. You can use a ChatGPT plan, an API key from any provider, or a free model on your own computer.</p>;
-  const history = recent.length > 0 && <section className="recent-inline stack tight"><h2>Recent chats</h2><ul className="list">{recent.map((c) => <li key={c.id}><Link href={`/c/${c.id}`}>{c.title}</Link></li>)}</ul></section>;
-  const asked = questions.length > 0 && <section className="recent-inline stack tight"><h2>Task questions</h2><ul className="list">{questions.map((t) => <li key={t.id}><Link href={`/task/${t.id}?ask`}><Inline>{t.title}</Inline></Link></li>)}</ul></section>;
+  const history = recent.length > 0 && <section className="recent-inline stack tight"><h2>Recent chats</h2><ul className="list">{recent.map((c) => <li key={c.id}><RecentLink of={c} /></li>)}</ul></section>;
   const problems = <><Problem>{error}</Problem><Problem>{attach.error}</Problem></>;
 
-  if (empty) return <div className="chat empty"><h1>What are we working on?</h1>{children}{problems}{composer}{starters}{connect}{history}{asked}</div>;
+  if (empty) return <div className="chat empty"><h1>What are we working on?</h1>{children}{problems}{composer}{starters}{connect}{history}</div>;
 
   return <div className="chat">
     <div className="chat-top"><DeleteChat id={id} /></div>

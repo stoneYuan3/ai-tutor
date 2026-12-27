@@ -40,8 +40,6 @@ export const getTasks = (dayId: string) => query<Task>(`select * from tasks wher
 /** A day is started once something in it has been worked on or asked about. Those are never rewritten. */
 export const startedDays = async (q: Query = query) => new Set((await q<{ day_id: string }>(
   `select distinct day_id from tasks where done_at is not null or feedback is not null or draft <> '{}'::jsonb or plays <> '{}'::jsonb or exists (select 1 from messages m where m.task_id = tasks.id)`)).map((r) => r.day_id));
-/** The tasks they asked their tutor about, newest question first. */
-export const recentQuestions = () => query<{ id: string; title: string }>(`select t.id, t.title from tasks t join (select task_id, max(id) as last from messages group by task_id) m on m.task_id = t.id order by m.last desc limit 6`);
 export const getDays = (planId: string) => query<Day>(`select * from days where plan_id = $1 order by position`, [planId]);
 export const isId = (id: string) => /^[0-9a-f-]{36}$/i.test(id);
 

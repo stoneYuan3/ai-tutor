@@ -36,6 +36,7 @@ svg { display: block; flex: none; }
 .block:hover:not(:disabled) { background: var(--raise); } .block:active:not(:disabled) { border-bottom-width: 1px; transform: translateY(2px); }
 .block.used { visibility: hidden; } .block.right { border-color: var(--accent); background: var(--tint); } .block.wrong { border-color: var(--warn); background: var(--warn-tint); }
 .slot { display: inline-flex; align-items: center; gap: .5rem; } .caret { width: 2px; height: 2rem; background: var(--accent); } .given { padding: 0 .25rem; font-weight: 550; }
+.line .block { touch-action: none; } .line.dragging .block { cursor: grabbing; } .block.held { opacity: .35; } .block.lifted { position: fixed; z-index: 10; display: grid; place-items: center; pointer-events: none; box-shadow: 0 .5rem 1.25rem rgb(0 0 0 / .15); }
 .sentence { font-family: var(--read); font-size: 1.0625rem; } .decoys { list-style: none; padding: 0; display: grid; gap: .5rem; font-size: .9375rem; }
 .question-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1rem; align-items: start; } .explain { margin-top: .5rem; }
 .stars { display: inline-flex; align-items: center; gap: .125rem; vertical-align: -.2em; white-space: nowrap; } .stars svg { width: 1.375rem; height: 1.375rem; fill: none; stroke: var(--faint); stroke-width: 1.5; stroke-linejoin: round; transition: fill .3s; } .stars svg.on { fill: var(--star); stroke: var(--star); } .small .stars svg { width: 1rem; height: 1rem; margin-right: .2rem; }
@@ -145,7 +146,7 @@ input:focus, textarea:focus, select:focus { outline: 2px solid var(--accent); ou
 .icon-btn { display: grid; place-items: center; width: 2.25rem; height: 2.25rem; padding: 0; border: 0; border-radius: .5rem; background: none; color: var(--faint); cursor: pointer; } .icon-btn:hover { color: var(--ink); background: var(--raise); }
 .chat-top { display: flex; justify-content: flex-end; min-height: 2.25rem; margin-top: 1rem; } .editing { display: flex; justify-content: space-between; align-items: center; padding: .125rem .75rem 0; color: var(--soft); }
 .nav .new-chat { margin-bottom: .75rem; border: 1px solid var(--line); color: var(--ink); } .nav .narrow { display: none; }
-.nav-chats { min-height: 0; overflow-y: auto; margin-top: 1.5rem; } .nav-chats p { padding: 0 .75rem .25rem; } .nav-chats a + p { margin-top: 1.25rem; } .nav .nav-chats a { min-height: 2.25rem; font-size: .9375rem; }
+.nav-chats { min-height: 0; overflow-y: auto; margin-top: 1.5rem; } .nav-chats p { padding: 0 .75rem .25rem; } .nav .nav-chats a { min-height: 2.25rem; font-size: .9375rem; }
 
 /* Plans, context and accounts */
 .hours { display: flex; gap: 14px; } .hours .hour { flex-basis: 0; min-width: 2.5rem; }
