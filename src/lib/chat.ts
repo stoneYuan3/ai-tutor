@@ -15,7 +15,12 @@ export type ChatMessage = { id: string; role: "user" | "assistant"; content: str
 /** What came of an action. `version` is what undoes it. A delete has only been asked for: the plan goes once they press the button. */
 export type Outcome = { do: Action["do"]; plan?: string; title?: string; on?: boolean; changed?: boolean; version?: string; error?: string };
 
-export const recentChats = () => query<{ id: string; title: string }>(`select id, title from chats order by updated_at desc limit 12`);
+export type Recent = { id: string; title: string; task: boolean };
+/** Chats, and tasks they asked the tutor about, by the latest message. */
+export const recentChats = () => query<Recent>(`select id, title, task from (
+  select id, title, false as task, updated_at as last from chats
+  union all select t.id, t.title, true, max(m.created_at) from tasks t join messages m on m.task_id = t.id group by t.id, t.title
+) recent order by last desc limit 14`);
 export async function getChat(id: string) {
   if (!isId(id)) return;
   const [chat] = await query<{ id: string; title: string }>(`select id, title from chats where id = $1`, [id]);

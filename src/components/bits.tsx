@@ -1,3 +1,5 @@
+import Link from "next/link";
+import type { Recent } from "@/lib/chat";
 import type { Lookup } from "@/lib/web-request";
 
 const paths = {
@@ -24,6 +26,9 @@ export const Waiting = ({ children }: { children: React.ReactNode }) => <div cla
 export const Problem = ({ children }: { children?: string }) => (children ? <p className="error" role="alert">{children}</p> : null);
 const verbs = { search: "Searched the web for", page: "Opened", github: "Checked" }, doing = { search: "Searching the web", page: "Reading pages", github: "Reading GitHub" };
 const Item = ({ of: { kind, text } }: { of: Lookup }) => (kind === "page" ? <a href={text} target="_blank" rel="noreferrer">{text.replace(/^https?:\/\/(www\.)?/, "")}</a> : <>{kind === "search" ? `“${text}”` : `${text} on GitHub`}</>);
+/** Where a recent conversation opens: its chat, or the tutor beside its task. */
+export const recentPath = ({ id, task }: Recent) => (task ? `/task/${id}` : `/c/${id}`);
+export const RecentLink = ({ of, ...rest }: { of: Recent; "aria-current"?: "page" }) => <Link href={recentPath(of) + (of.task ? "?ask" : "")} {...rest}><span>{of.task ? <Inline>{of.title}</Inline> : of.title}</span></Link>;
 /** What the tutor looked up for a reply, on GitHub or the web. */
 export function Looked({ at = [] }: { at?: Lookup[] }) {
   const items = at.filter((a, i) => at.findIndex((b) => b.kind === a.kind && b.text === a.text) === i);

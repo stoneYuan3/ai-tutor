@@ -21,7 +21,7 @@ export function TaskView({ task, day, messages }: { task: Task; day: string; mes
   const opener = useRef<HTMLButtonElement>(null);
   const openTutor = () => { showTutor(true); setAsking(true); };
   const closeTutor = () => { if (matchMedia("(min-width: 68.01rem)").matches) showTutor(false); setAsking(false); requestAnimationFrame(() => opener.current?.focus({ preventScroll: true })); };
-  // Links under "Task questions" open the conversation too.
+  // Links to it under "Recent chats" open the conversation too.
   const wanted = useSearchParams().has("ask");
   useEffect(() => { if (wanted) { openTutor(); history.replaceState(null, "", location.pathname); } }, [wanted]);
   const article = useRef<HTMLDivElement>(null);
